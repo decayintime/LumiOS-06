@@ -1,12 +1,11 @@
 /**
- * LumiOS '06 (v2.2.2) — Lumiverse Spindle Frontend
+ * LumiOS '06 (v2.3.0) — Lumiverse Spindle Frontend
  *
  * Lightweight 2006 desktop PC launched from your Chat Composer (zero sidebar tabs!):
- * - Crisp WebP/high-quality uploads for Profile Pics (512px), Post Photos (960px), & Wallpapers (1080px)
- * - MySpace '06: Bot's Page, My Page, 📬 Inbox, & Multi-Char Group Chat
- * - 10 MySpace themes + Accent/Card colors, 5 Fonts, 5 Borders, Sparkles, Blinkies, & Custom CSS
- * - Winamp '06: real playable retro synth + MP3 upload + delete track + Restore Defaults
- * - AIM/MSN Messenger: Nudge!, 2-Way Chat Sync (cute retro HTML bubbles), & MSN Toast
+ * - Single & Bulk Delete for MySpace Inbox & Messenger messages (+ auto-sync on regen/swipe)
+ * - Deletable & scrollable My Posts feed on My Page
+ * - Winamp '06 with clear per-track Delete, Clear All, Restore Defaults, & local MP3 upload
+ * - Crisp WebP uploads for Profile Pics (512px), Post Photos (960px), & Wallpapers (1080px)
  */
 
 const PC_ICON_SVG =
@@ -92,6 +91,7 @@ const RANDOM_06_FRIENDS = [
   { name: 'pixel.bunny', emoji: '🐰' },
 ];
 
+// Retro WebAudio synth placeholders (no copyrighted audio files bundled)
 const DEFAULT_PLAYLIST: TrackItem[] = [
   { id: 't1', title: 'Welcome to the Black Parade', artist: 'My Chemical Romance', bpm: 112, notes: [587.33, 554.37, 493.88, 392.0, 440.0, 493.88, 440.0, 392.0], wave: 'triangle' },
   { id: 't2', title: 'Mr. Brightside', artist: 'The Killers', bpm: 148, notes: [554.37, 554.37, 493.88, 440.0, 369.99, 440.0, 493.88, 440.0], wave: 'sawtooth' },
@@ -202,7 +202,7 @@ const STYLE_CSS = `
 #rpc06_overlay .pc-icon-img { width: 40px !important; height: 40px !important; border-radius: 8px !important; display: grid !important; place-items: center !important; font-size: 21px !important; background: linear-gradient(145deg, rgba(255,255,255,0.32), rgba(0,0,0,0.22)) !important; border: 1px solid rgba(255,255,255,0.42) !important; box-shadow: 0 3px 8px rgba(0,0,0,0.32) !important; }
 #rpc06_overlay .pc-icon span { font-size: 10.5px !important; font-weight: 700 !important; line-height: 1.15 !important; text-shadow: 0 1px 3px rgba(0,0,0,0.95) !important; }
 
-/* XP Window (Smooth GPU Open/Close) */
+/* XP Window */
 #rpc06_overlay .pc-win {
   position: absolute !important; inset: 5px !important; display: flex !important; flex-direction: column !important;
   border-radius: 8px 8px 4px 4px !important; border: 2px solid #0054e3 !important; background: #ece9d8 !important; color: #111 !important;
@@ -225,6 +225,7 @@ const STYLE_CSS = `
 #rpc06_overlay .xp-btn:disabled { opacity: 0.45 !important; cursor: default !important; }
 #rpc06_overlay .xp-btn.blue { background: linear-gradient(180deg, #3a7be0, #1a54b8) !important; color: #fff !important; border-color: #0e357d !important; }
 #rpc06_overlay .xp-btn.pink { background: linear-gradient(180deg, #ec4899, #be185d) !important; color: #fff !important; border-color: #831843 !important; }
+#rpc06_overlay .xp-btn.danger { background: linear-gradient(180deg, #ef4444, #b91c1c) !important; color: #fff !important; border-color: #7f1d1d !important; }
 
 /* Taskbar */
 #rpc06_overlay .pc-taskbar { height: 36px !important; flex: none !important; display: flex !important; align-items: center !important; justify-content: space-between !important; background: linear-gradient(180deg, #245edb 0%, #3f8cf3 9%, #245edb 18%, #245edb 92%, #1941a5 100%) !important; border-top: 1px solid #5aa3ff !important; padding-right: 6px !important; }
@@ -273,15 +274,18 @@ const STYLE_CSS = `
 #rpc06_overlay .ms-online i { width: 6px !important; height: 6px !important; border-radius: 50% !important; background: #16a34a !important; display: inline-block !important; }
 #rpc06_overlay .ms-song { background: #1a1a22 !important; color: #7ef77e !important; border: 1px inset #666 !important; padding: 6px 8px !important; font-family: "Courier New", monospace !important; font-size: 10.5px !important; display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 6px !important; }
 #rpc06_overlay .ms-song-btn { background: #333 !important; color: #7ef77e !important; border: 1px solid #666 !important; border-radius: 2px !important; padding: 2px 7px !important; font-size: 10px !important; font-weight: 700 !important; cursor: pointer !important; }
-#rpc06_overlay .ms-box-head { background: var(--ms-head) !important; color: var(--ms-head-txt) !important; font-weight: 800 !important; font-size: 11px !important; padding: 4px 7px !important; display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 6px !important; }
+#rpc06_overlay .ms-box-head { background: var(--ms-head) !important; color: var(--ms-head-txt) !important; font-weight: 800 !important; font-size: 11px !important; padding: 4px 7px !important; display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 6px !important; flex-wrap: wrap !important; }
 #rpc06_overlay .ms-blinkies { display: flex !important; flex-wrap: wrap !important; gap: 4px !important; }
 #rpc06_overlay .ms-blinky { padding: 2px 7px !important; border: 1px solid rgba(255,255,255,0.5) !important; font-size: 9px !important; font-weight: 800 !important; letter-spacing: 0.05em !important; font-family: "Courier New", monospace !important; }
 #rpc06_overlay .ms-friends { display: grid !important; grid-template-columns: repeat(4, 1fr) !important; gap: 6px !important; }
 #rpc06_overlay .ms-friend { display: flex !important; flex-direction: column !important; align-items: center !important; gap: 3px !important; text-align: center !important; font-size: 9.5px !important; font-weight: 700 !important; color: var(--ms-link) !important; }
 #rpc06_overlay .ms-friend img, #rpc06_overlay .ms-friend .ms-fav { width: 46px !important; height: 46px !important; object-fit: cover !important; border: 1px solid var(--ms-border) !important; background: #e8eef5 !important; display: grid !important; place-items: center !important; font-size: 17px !important; color: #003399 !important; }
+#rpc06_overlay .ms-posts-scroll { max-height: 370px !important; overflow-y: auto !important; -webkit-overflow-scrolling: touch !important; display: flex !important; flex-direction: column !important; gap: 8px !important; padding-right: 2px !important; }
 #rpc06_overlay .ms-bul { border: 1px var(--ms-bstyle) var(--ms-border) !important; background: var(--ms-card) !important; padding: 7px 8px !important; }
 #rpc06_overlay .ms-bul-subj { font-weight: 800 !important; color: var(--ms-link) !important; margin-bottom: 2px !important; }
 #rpc06_overlay .ms-bul-date { font-size: 9.5px !important; color: var(--ms-muted) !important; margin-bottom: 4px !important; }
+#rpc06_overlay .ms-del-mini { background: transparent !important; border: 1px solid rgba(239,68,68,0.45) !important; color: #ef4444 !important; border-radius: 3px !important; padding: 1px 6px !important; font-size: 10px !important; font-weight: 800 !important; cursor: pointer !important; flex: none !important; }
+#rpc06_overlay .ms-bulk-bar { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 6px !important; padding: 6px 8px !important; background: #fff1f2 !important; border: 1px solid #fda4af !important; border-radius: 4px !important; color: #881337 !important; font-size: 10.5px !important; font-weight: 700 !important; flex-wrap: wrap !important; }
 #rpc06_overlay .ms-post-photo { width: 100% !important; max-height: 260px !important; object-fit: cover !important; border: 1px solid var(--ms-border) !important; margin: 5px 0 !important; display: block !important; background: #111 !important; }
 #rpc06_overlay .ms-cmt { display: flex !important; flex-direction: column !important; gap: 2px !important; padding: 6px 7px !important; background: rgba(127,127,127,0.08) !important; border-left: 3px solid var(--ms-border) !important; }
 #rpc06_overlay .ms-cmt-who { font-weight: 800 !important; color: var(--ms-link) !important; font-size: 10.5px !important; }
@@ -298,12 +302,13 @@ const STYLE_CSS = `
 #rpc06_overlay .im-wrap { display: flex !important; flex-direction: column !important; height: 100% !important; background: #ece9d8 !important; }
 #rpc06_overlay .im-away { padding: 6px 9px !important; background: #fffbe6 !important; border-bottom: 1px solid #e5d896 !important; font-size: 10.5px !important; color: #5c4b00 !important; display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 6px !important; flex-wrap: wrap !important; }
 #rpc06_overlay .im-log { flex: 1 !important; min-height: 150px !important; overflow-y: auto !important; padding: 10px !important; background: #fff !important; margin: 7px !important; border: 1px solid #7f9db9 !important; display: flex !important; flex-direction: column !important; gap: 7px !important; font-size: 12px !important; color: #111 !important; }
-#rpc06_overlay .im-line { line-height: 1.38 !important; }
+#rpc06_overlay .im-line { display: flex !important; align-items: flex-start !important; justify-content: space-between !important; gap: 6px !important; line-height: 1.38 !important; }
+#rpc06_overlay .im-line-body { flex: 1 !important; min-width: 0 !important; }
 #rpc06_overlay .im-sender { font-weight: 800 !important; margin-right: 4px !important; }
 #rpc06_overlay .im-sender.u { color: #db2777 !important; }
 #rpc06_overlay .im-sender.c { color: #003399 !important; }
 #rpc06_overlay .im-sync-tag { font-size: 9px !important; background: #e0f2fe !important; color: #0369a1 !important; padding: 1px 4px !important; border-radius: 3px !important; margin-left: 4px !important; }
-#rpc06_overlay .im-nudge-line { text-align: center !important; font-size: 10.5px !important; font-weight: 700 !important; color: #d97706 !important; font-style: italic !important; padding: 3px 0 !important; }
+#rpc06_overlay .im-nudge-line { text-align: center !important; font-size: 10.5px !important; font-weight: 700 !important; color: #d97706 !important; font-style: italic !important; padding: 3px 0 !important; flex: 1 !important; }
 #rpc06_overlay .im-bar { display: flex !important; gap: 5px !important; padding: 0 7px 7px !important; }
 
 /* Winamp '06 */
@@ -316,6 +321,7 @@ const STYLE_CSS = `
 @keyframes wa-b { from { height: 20%; } to { height: 95%; } }
 #rpc06_overlay .wa-track { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 6px !important; padding: 5px 7px !important; background: #11131a !important; border: 1px solid #2e3345 !important; font-size: 11px !important; }
 #rpc06_overlay .wa-track.on { border-color: #4ade80 !important; color: #4ade80 !important; }
+#rpc06_overlay .wa-del-btn { background: rgba(239,68,68,0.16) !important; border: 1px solid rgba(239,68,68,0.5) !important; color: #fca5a5 !important; border-radius: 3px !important; padding: 2px 7px !important; font-size: 10px !important; font-weight: 800 !important; cursor: pointer !important; flex: none !important; }
 
 /* Magic 8-Ball, Notepad, Control Panel */
 #rpc06_overlay .eb-wrap { min-height: 100% !important; padding: 14px !important; background: radial-gradient(circle at 50% 25%, #2e1065, #09090b) !important; color: #f5f3ff !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: 12px !important; text-align: center !important; }
@@ -342,9 +348,6 @@ function formatStamp(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-/**
- * High-clarity WebP (with JPEG fallback) resizer so uploads stay crisp on Retina phone screens.
- */
 function compressImageFile(file: File, maxDim = 960, quality = 0.88): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -690,6 +693,8 @@ export function setup(ctx: any) {
   let decorTarget: 'bot' | 'my' | null = null;
   let friendsTarget: 'bot' | 'my' | 'group' | null = null;
   let editingMyInfo = false;
+  let bulkSelectMode = false;
+  let selectedImIds = new Set<string>();
   let draftPostPhoto = '';
   let draftPostCaption = '';
   let trackIdx = 0;
@@ -826,6 +831,20 @@ export function setup(ctx: any) {
     `;
   }
 
+  function renderBulkBar(totalCount: number): string {
+    if (!bulkSelectMode || !totalCount) return '';
+    return `
+      <div class="ms-bulk-bar">
+        <span>${selectedImIds.size} selected</span>
+        <div style="display:flex;gap:4px;">
+          <button type="button" class="xp-btn" data-act="selectAllIm" style="padding:2px 7px !important;font-size:10px !important;">Select All</button>
+          <button type="button" class="xp-btn danger" data-act="bulkDeleteIm" ${selectedImIds.size === 0 ? 'disabled' : ''} style="padding:2px 8px !important;font-size:10px !important;">🗑 Delete (${selectedImIds.size})</button>
+          <button type="button" class="xp-btn" data-act="toggleBulkIm" style="padding:2px 7px !important;font-size:10px !important;">Cancel</button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderMySpaceHtml(): string {
     const charName = info?.characterName || 'Character';
     const myName = data.myProfile?.displayName || info?.userName || 'You';
@@ -847,27 +866,38 @@ export function setup(ctx: any) {
     if (msTab === 'inbox') {
       const mailList = Array.isArray(data.im) ? [...data.im].reverse() : [];
       const mailHtml = mailList.length
-        ? mailList.map((m: any) => `
-            <div class="ms-bul">
-              <div style="display:flex;justify-content:space-between;gap:6px;align-items:baseline;">
-                <div class="ms-bul-subj">${m.subject ? esc(m.subject) : m.isNudge ? '🔔 Nudge!' : `Message from ${esc(m.sender)}`}</div>
-                <span style="font-size:9.5px;color:var(--ms-muted);flex:none;">${esc(formatStamp(m.createdAt))}</span>
+        ? mailList.map((m: any) => {
+            const checked = selectedImIds.has(m.id);
+            return `
+              <div class="ms-bul">
+                <div style="display:flex;justify-content:space-between;gap:6px;align-items:center;">
+                  <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+                    ${bulkSelectMode ? `<input type="checkbox" data-pick-im="${esc(m.id)}" ${checked ? 'checked' : ''} style="cursor:pointer;" />` : ''}
+                    <div class="ms-bul-subj" style="margin:0;">${m.subject ? esc(m.subject) : m.isNudge ? '🔔 Nudge!' : `Message from ${esc(m.sender)}`}</div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:5px;flex:none;">
+                    <span style="font-size:9.5px;color:var(--ms-muted);">${esc(formatStamp(m.createdAt))}</span>
+                    <button type="button" class="ms-del-mini" data-del-im="${esc(m.id)}" title="Delete message">×</button>
+                  </div>
+                </div>
+                <div class="ms-bul-date"><b>From:</b> ${esc(m.sender)}${m.fromChat ? ' · <span style="color:#003399;font-weight:700;">synced from chat</span>' : ''}</div>
+                <div style="white-space:pre-wrap;line-height:1.45;">${esc(m.text)}</div>
               </div>
-              <div class="ms-bul-date"><b>From:</b> ${esc(m.sender)}${m.fromChat ? ' · <span style="color:#003399;font-weight:700;">synced from chat</span>' : ''}</div>
-              <div style="white-space:pre-wrap;line-height:1.45;">${esc(m.text)}</div>
-            </div>
-          `).join('')
+            `;
+          }).join('')
         : `<div style="color:var(--ms-muted);font-style:italic;">Your MySpace Inbox is empty. Tap <b>↻ Pull from Chat</b> to grab <i>From: / Date: / Subject:</i> cards from your roleplay, or send a message below!</div>`;
 
       contentHtml = `
         <div class="ms-wrap">
           <div class="ms-box-head">
-            <span>📬 MySpace Mail — Inbox (${mailList.length})</span>
-            <div style="display:flex;gap:4px;">
-              <button type="button" class="xp-btn" data-act="pullChat" ${busy || !currentChatId ? 'disabled' : ''} style="padding:2px 7px !important;font-size:10px !important;">↻ Pull from Chat</button>
+            <span>📬 MySpace Mail (${mailList.length})</span>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              <button type="button" class="xp-btn" data-act="pullChat" ${busy || !currentChatId ? 'disabled' : ''} style="padding:2px 7px !important;font-size:10px !important;">↻ Pull</button>
+              ${mailList.length ? `<button type="button" class="xp-btn ${bulkSelectMode ? 'pink' : ''}" data-act="toggleBulkIm" style="padding:2px 7px !important;font-size:10px !important;">☑ Select</button>` : ''}
               <button type="button" class="xp-btn ${data.chatSyncEnabled ? 'blue' : ''}" data-act="toggleChatSync" ${!currentChatId ? 'disabled' : ''} style="padding:2px 7px !important;font-size:10px !important;">${data.chatSyncEnabled ? '🔗 Sync: ON' : '🔗 Sync: OFF'}</button>
             </div>
           </div>
+          ${renderBulkBar(mailList.length)}
           ${errText ? `<div class="cp-err">${esc(errText)}</div>` : ''}
           <div class="ms-post-row">
             <input type="text" class="ms-input" id="im_input" maxlength="280" placeholder="Reply to ${esc(charName)} via MySpace Mail…" ${!currentChatId ? 'disabled' : ''} />
@@ -879,7 +909,7 @@ export function setup(ctx: any) {
     } else if (msTab === 'group') {
       const members = getActiveFriends('group');
       const gLogs = (data.groupChat || []).length
-        ? data.groupChat.map((m: any) => `<div class="im-line"><span class="im-sender ${m.isUser ? 'u' : 'c'}">${esc(m.sender)}:</span><span>${esc(m.text)}</span></div>`).join('')
+        ? data.groupChat.map((m: any) => `<div class="im-line"><div class="im-line-body"><span class="im-sender ${m.isUser ? 'u' : 'c'}">${esc(m.sender)}:</span><span>${esc(m.text)}</span></div></div>`).join('')
         : `<div style="color:#666;font-style:italic;font-size:11px;">Say hey to ${esc(members.map((x: any) => x.name).join(', ') || charName)}! Tap <b>👥 Edit Room</b> to invite other Lumiverse characters.</div>`;
       contentHtml = `
         <div class="ms-wrap">
@@ -908,7 +938,10 @@ export function setup(ctx: any) {
       const postsHtml = (data.myPosts || []).length
         ? data.myPosts.map((p: any) => `
             <div class="ms-bul">
-              <div class="ms-bul-subj">${esc(p.subject)}</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <div class="ms-bul-subj" style="margin:0;">${esc(p.subject)}</div>
+                <button type="button" class="ms-del-mini" data-del-post="${esc(p.id)}" title="Delete post">🗑 Del</button>
+              </div>
               <div class="ms-bul-date">${esc(formatStamp(p.createdAt))}</div>
               ${p.photoUrl ? `<img class="ms-post-photo" src="${p.photoUrl}" alt="" />` : ''}
               ${p.body ? `<div style="margin-bottom:6px;">${esc(p.body)}</div>` : ''}
@@ -977,7 +1010,7 @@ export function setup(ctx: any) {
 
           <div class="ms-card">
             <div class="ms-box-head"><span>My Posts & Comments (${(data.myPosts || []).length})</span></div>
-            ${postsHtml}
+            <div class="ms-posts-scroll">${postsHtml}</div>
           </div>
 
           <div class="ms-card">
@@ -1081,23 +1114,29 @@ export function setup(ctx: any) {
 
   function renderMessengerHtml(): string {
     const charName = info?.characterName || 'Character';
-    const imLines = (data.im || []).length
-      ? data.im.map((m: any) =>
-          m.isNudge
-            ? `<div class="im-line im-nudge-line">— ${esc(m.sender)} just sent a Nudge! —</div>`
-            : `<div class="im-line"><span class="im-sender ${m.isUser ? 'u' : 'c'}">${esc(m.sender)}:</span>${m.subject ? `<b>[${esc(m.subject)}]</b> ` : ''}<span style="white-space:pre-wrap;">${esc(m.text)}</span>${m.fromChat ? `<span class="im-sync-tag">from chat</span>` : ''}</div>`
-        ).join('')
+    const imList = Array.isArray(data.im) ? data.im : [];
+    const imLines = imList.length
+      ? imList.map((m: any) => {
+          const checked = selectedImIds.has(m.id);
+          const chk = bulkSelectMode ? `<input type="checkbox" data-pick-im="${esc(m.id)}" ${checked ? 'checked' : ''} style="margin-top:3px;cursor:pointer;flex:none;" />` : '';
+          const delBtn = `<button type="button" class="ms-del-mini" data-del-im="${esc(m.id)}" title="Delete message">×</button>`;
+          return m.isNudge
+            ? `<div class="im-line">${chk}<div class="im-nudge-line">— ${esc(m.sender)} just sent a Nudge! —</div>${delBtn}</div>`
+            : `<div class="im-line">${chk}<div class="im-line-body"><span class="im-sender ${m.isUser ? 'u' : 'c'}">${esc(m.sender)}:</span>${m.subject ? `<b>[${esc(m.subject)}]</b> ` : ''}<span style="white-space:pre-wrap;">${esc(m.text)}</span>${m.fromChat ? `<span class="im-sync-tag">from chat</span>` : ''}</div>${delBtn}</div>`;
+        }).join('')
       : `<div style="color:#666;font-style:italic;font-size:11.5px;">Start an IM chat with ${esc(charName)}—or tap <b>↻ Pull</b> above to import MySpace/IM cards from your main chat!</div>`;
     return `
       <div class="im-wrap">
         <div class="im-away">
           <span><b>Away:</b> ${esc(data.profile?.awayMsg || 'online')}</span>
-          <div style="display:flex;gap:4px;">
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
             <button type="button" class="xp-btn" data-act="pullChat" ${busy || !currentChatId ? 'disabled' : ''} style="padding:2px 6px !important;font-size:10px !important;" title="Pull MySpace/IM cards from main chat">↻ Pull</button>
+            ${imList.length ? `<button type="button" class="xp-btn ${bulkSelectMode ? 'pink' : ''}" data-act="toggleBulkIm" style="padding:2px 6px !important;font-size:10px !important;">☑ Select</button>` : ''}
             <button type="button" class="xp-btn ${data.chatSyncEnabled ? 'blue' : ''}" data-act="toggleChatSync" ${!currentChatId ? 'disabled' : ''} style="padding:2px 7px !important;font-size:10px !important;">${data.chatSyncEnabled ? '🔗 2-Way: ON' : '🔗 2-Way: OFF'}</button>
-            ${(data.im || []).length ? `<button type="button" class="xp-btn" data-act="clearIm" style="padding:2px 6px !important;font-size:10px !important;">Clear</button>` : ''}
+            ${imList.length ? `<button type="button" class="xp-btn" data-act="clearIm" style="padding:2px 6px !important;font-size:10px !important;">Clear</button>` : ''}
           </div>
         </div>
+        ${bulkSelectMode && imList.length ? `<div style="padding:6px 7px 0;">${renderBulkBar(imList.length)}</div>` : ''}
         ${errText ? `<div class="cp-err" style="margin:6px 7px 0;">${esc(errText)}</div>` : ''}
         <div class="im-log" id="im_log">${imLines}</div>
         <div class="im-bar">
@@ -1117,27 +1156,31 @@ export function setup(ctx: any) {
       <div class="wa-wrap">
         <div class="wa-screen">
           <div style="display:flex;justify-content:space-between;font-size:10px;opacity:0.8;">
-            <span>WINAMP 5.24</span><span>${tr ? (tr.audioUrl ? 'MP3 AUDIO' : 'SYNTH 128kbps') : 'EMPTY'}</span>
+            <span>WINAMP 5.24</span><span>${tr ? (tr.audioUrl ? 'LOCAL MP3' : 'SYNTH PLACEHOLDER') : 'EMPTY'}</span>
           </div>
           <div style="font-size:12.5px;font-weight:700;">${tr ? esc(`${tr.title} — ${tr.artist}`) : 'No tracks in playlist'}</div>
           <div class="wa-eq${isPlaying ? ' playing' : ''}"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         </div>
-        <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;">
+        <div style="display:flex;gap:5px;justify-content:center;flex-wrap:wrap;">
           <button type="button" class="xp-btn" data-act="waPrev" ${!playlist.length ? 'disabled' : ''}>⏮ Prev</button>
           <button type="button" class="xp-btn blue" data-act="waPlay" ${!playlist.length ? 'disabled' : ''}>${isPlaying ? '■ Stop' : '▶ Play'}</button>
           <button type="button" class="xp-btn" data-act="waNext" ${!playlist.length ? 'disabled' : ''}>Next ⏭</button>
           <label class="xp-btn pink" style="cursor:pointer;">📁 Add MP3<input type="file" id="wa_upload" accept="audio/*" style="display:none;" /></label>
-          <button type="button" class="xp-btn" data-act="waReset" title="Restore default 2006 songs">↺ Defaults</button>
+          <button type="button" class="xp-btn danger" data-act="waClearAll" ${!playlist.length ? 'disabled' : ''}>🗑 Clear All</button>
+          <button type="button" class="xp-btn" data-act="waReset" title="Restore default placeholder songs">↺ Defaults</button>
         </div>
         <div style="display:flex;gap:6px;justify-content:center;">
           <button type="button" class="xp-btn" data-set-song="my" ${!currentChatId || !tr ? 'disabled' : ''}>★ Set My Song</button>
           <button type="button" class="xp-btn" data-set-song="bot" ${!currentChatId || !tr ? 'disabled' : ''}>👤 Set Bot Song</button>
         </div>
+        <div style="font-size:10px;opacity:0.68;text-align:center;">
+          Note: Default tracks are retro synth placeholders (no real audio uploaded). Use <b>📁 Add MP3</b> for your own songs.
+        </div>
         <div style="display:flex;flex-direction:column;gap:4px;">
           ${playlist.map((t, i) => `
             <div class="wa-track${i === trackIdx ? ' on' : ''}">
               <button type="button" data-pick-track="${i}" style="flex:1;text-align:left;background:transparent;border:0;color:inherit;font:inherit;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${i + 1}. ${esc(t.title)} — ${esc(t.artist)}${t.audioUrl ? ' [MP3]' : ''}</button>
-              <button type="button" data-del-track="${i}" title="Delete song" style="background:transparent;border:0;color:#f87171;font-weight:800;cursor:pointer;padding:0 4px;">×</button>
+              <button type="button" class="wa-del-btn" data-del-track="${i}" title="Delete song">🗑 Del</button>
             </div>
           `).join('') || `<div style="text-align:center;opacity:0.6;font-size:11px;padding:12px;">Playlist empty—upload an MP3 or click ↺ Defaults!</div>`}
         </div>
@@ -1248,7 +1291,7 @@ export function setup(ctx: any) {
       winBodyEl.innerHTML = nextHtml;
       lastRenderedHtml = nextHtml;
 
-      if (activeApp === 'messenger') {
+      if (activeApp === 'messenger' && !bulkSelectMode) {
         const log = winBodyEl.querySelector('#im_log');
         if (log) log.scrollTop = log.scrollHeight;
       } else if (activeApp === 'myspace' && msTab === 'group') {
@@ -1335,6 +1378,8 @@ export function setup(ctx: any) {
       activeApp = openBtn.dataset.open as AppId;
       decorTarget = null;
       friendsTarget = null;
+      bulkSelectMode = false;
+      selectedImIds.clear();
       errText = '';
       renderWindow(false);
       return;
@@ -1345,8 +1390,29 @@ export function setup(ctx: any) {
       msTab = msTabBtn.dataset.msTab as MySpaceTab;
       decorTarget = null;
       friendsTarget = null;
+      bulkSelectMode = false;
+      selectedImIds.clear();
       errText = '';
       renderWindow(false);
+      return;
+    }
+
+    const delImBtn = target?.closest?.('[data-del-im]') as HTMLElement | null;
+    if (delImBtn && currentChatId) {
+      const id = delImBtn.dataset.delIm!;
+      selectedImIds.delete(id);
+      const res = await rpc('rpc06_delete_im', { chatId: currentChatId, ids: [id] }, 12000).catch(() => null);
+      if (res?.data) data = res.data;
+      renderWindow(true);
+      return;
+    }
+
+    const delPostBtn = target?.closest?.('[data-del-post]') as HTMLElement | null;
+    if (delPostBtn && currentChatId) {
+      const postId = delPostBtn.dataset.delPost!;
+      const res = await rpc('rpc06_delete_post', { chatId: currentChatId, postId }, 12000).catch(() => null);
+      if (res?.data) data = res.data;
+      renderWindow(true);
       return;
     }
 
@@ -1489,6 +1555,25 @@ export function setup(ctx: any) {
     else if (act === 'toggleMyEdit') { editingMyInfo = !editingMyInfo; renderWindow(true); }
     else if (act === 'clearMyPfp') { myPfpUrl = ''; try { localStorage.removeItem(MY_PFP_KEY); } catch {} renderWindow(true); }
     else if (act === 'clearDraftPhoto') { draftPostPhoto = ''; draftPostCaption = ''; renderWindow(true); }
+    else if (act === 'toggleBulkIm') {
+      bulkSelectMode = !bulkSelectMode;
+      selectedImIds.clear();
+      renderWindow(true);
+    }
+    else if (act === 'selectAllIm') {
+      const all = Array.isArray(data.im) ? data.im : [];
+      if (selectedImIds.size === all.length) selectedImIds.clear();
+      else all.forEach((m: any) => selectedImIds.add(m.id));
+      renderWindow(true);
+    }
+    else if (act === 'bulkDeleteIm' && currentChatId && selectedImIds.size > 0) {
+      const ids = [...selectedImIds];
+      selectedImIds.clear();
+      bulkSelectMode = false;
+      const res = await rpc('rpc06_delete_im', { chatId: currentChatId, ids }, 12000).catch(() => null);
+      if (res?.data) data = res.data;
+      renderWindow(true);
+    }
     else if (act === 'toggleSparkles') {
       const t = actBtn.dataset.target === 'my' ? 'my' : 'bot';
       const cur = Boolean((t === 'my' ? data.myDecor : data.botDecor)?.sparkles);
@@ -1606,7 +1691,7 @@ export function setup(ctx: any) {
       finally { busy = false; renderWindow(true); }
     }
     else if (act === 'pullChat' && currentChatId && !busy) {
-      busy = true; errText = ''; renderWindow(true);
+      busy = true; errText = ''; bulkSelectMode = false; selectedImIds.clear(); renderWindow(true);
       try {
         const res = await rpc('rpc06_pull_from_chat', { chatId: currentChatId }, 15000);
         if (res?.data) data = res.data;
@@ -1614,6 +1699,8 @@ export function setup(ctx: any) {
       finally { busy = false; renderWindow(true); }
     }
     else if (act === 'clearIm' && currentChatId) {
+      bulkSelectMode = false;
+      selectedImIds.clear();
       const res = await rpc('rpc06_clear_im', { chatId: currentChatId }, 12000).catch(() => null);
       if (res?.data) data = res.data;
       renderWindow(false);
@@ -1632,6 +1719,13 @@ export function setup(ctx: any) {
     else if (act === 'waNext' && playlist.length) {
       trackIdx = (trackIdx + 1) % playlist.length;
       if (audio.playingId) audio.play(playlist[trackIdx]);
+      renderWindow(true);
+    }
+    else if (act === 'waClearAll') {
+      audio.stop();
+      playlist = [];
+      trackIdx = 0;
+      persistPlaylist();
       renderWindow(true);
     }
     else if (act === 'waReset') {
@@ -1678,6 +1772,13 @@ export function setup(ctx: any) {
 
   overlay.addEventListener('change', async (e: Event) => {
     const t = e.target as HTMLElement;
+    if (t?.dataset?.pickIm) {
+      const id = t.dataset.pickIm;
+      if ((t as HTMLInputElement).checked) selectedImIds.add(id);
+      else selectedImIds.delete(id);
+      renderWindow(true);
+      return;
+    }
     if (t?.id === 'cp_conn') {
       settings.connectionId = (t as HTMLSelectElement).value;
       void rpc('rpc06_save_settings', { settings: { connectionId: settings.connectionId } }, 12000).catch(() => {});
@@ -1755,29 +1856,36 @@ export function setup(ctx: any) {
     else if (id === 'eb_q') { e.preventDefault(); (overlay.querySelector('[data-act="shake8"]') as HTMLButtonElement)?.click(); }
   });
 
+  const syncFromMainChat = (p: any, showToast: boolean) => {
+    const cid = p?.chatId || currentChatId || detectChatIdFromUrl();
+    if (!cid) return;
+    currentChatId = cid;
+    if (!data.chatSyncEnabled && !isOpen) return;
+    void rpc('rpc06_sync_chat_turn', { chatId: cid }, 12000)
+      .then((res) => {
+        if (res?.data) data = res.data;
+        if (showToast && res?.toast && !isOpen) showMsnToast(res.toast.sender, res.toast.text, res.toast.imageId);
+        if (isOpen) renderWindow(true);
+      })
+      .catch(() => {});
+  };
+
   const unsubs: Array<() => void> = [];
   if (typeof ctx.events?.on === 'function') {
-    const u1 = ctx.events.on('CHAT_SWITCHED', (p: any) => {
+    const sub = (ev: string, fn: (p: any) => void) => {
+      const u = ctx.events.on(ev, fn);
+      if (typeof u === 'function') unsubs.push(u);
+    };
+
+    sub('CHAT_SWITCHED', (p: any) => {
       currentChatId = p?.chatId || null;
       decorTarget = null; friendsTarget = null; editingMyInfo = false; draftPostPhoto = '';
+      bulkSelectMode = false; selectedImIds.clear();
       if (isOpen) void loadPC();
     });
-    if (typeof u1 === 'function') unsubs.push(u1);
-
-    const u2 = ctx.events.on('GENERATION_ENDED', (p: any) => {
-      const cid = p?.chatId || currentChatId || detectChatIdFromUrl();
-      if (!cid) return;
-      currentChatId = cid;
-      if (!data.chatSyncEnabled && !isOpen) return;
-      void rpc('rpc06_sync_chat_turn', { chatId: cid }, 12000)
-        .then((res) => {
-          if (res?.data) data = res.data;
-          if (res?.toast && !isOpen) showMsnToast(res.toast.sender, res.toast.text, res.toast.imageId);
-          if (isOpen) renderWindow(true);
-        })
-        .catch(() => {});
-    });
-    if (typeof u2 === 'function') unsubs.push(u2);
+    sub('GENERATION_ENDED', (p: any) => syncFromMainChat(p, true));
+    sub('MESSAGE_SWIPED', (p: any) => syncFromMainChat(p, false));
+    sub('MESSAGE_EDITED', (p: any) => syncFromMainChat(p, false));
   }
 
   currentChatId = detectChatIdFromUrl();
@@ -1800,4 +1908,4 @@ export function setup(ctx: any) {
     overlay.remove();
     styleEl.remove();
   };
-}
+  }
