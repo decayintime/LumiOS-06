@@ -522,116 +522,10 @@ function parseMailHeaders(
       continue;
     }
     if (/^(?:Date|Sent|Time|To|Re|Status):\s*.+$/i.test(line)) {
-      foundHeader = true;
-      continue;
-    }
-    if (foundHeader) {
-      bodyStartIdx = i;
-      break;
-    }
-    return null;
-  }
-
-  if (!foundHeader || bodyStartIdx < 0) return null;
-
-  const body = lines
-    .slice(bodyStartIdx)
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
-    .slice(0, 800);
-
-  if (!body) return null;
-  return {
-    sender: sender || defaultSender,
-    ...(subject ? { subject } : {}),
-    text: body,
-  };
-}
-
-function extractChatImBlocks(
-  rawContent: string,
-  defaultSender: string,
-): Array<{ sender: string; subject?: string; text: string }> {
-  const cleaned = String(rawContent || '')
-    .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '')
-    .replace(/<(?:reasoning|analysis|status|tracker|hud)\b[^>]*>[\s\S]*?<\/(?:reasoning|analysis|status|tracker|hud)\s*>/gi, '')
-    .replace(/\r/g, '');
-
-  const results: Array<{ sender: string; subject?: string; text: string }> = [];
-
-  // 1. HTML <blockquote> blocks
-  const htmlQuotes = [...cleaned.matchAll(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi)];
-  for (const m of htmlQuotes) {
-    const inner = m[1]
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/(?:p|div|li)>/gi, '\n')
-      .replace(/<[^>]+>/g, '')
-      .trim();
-    const parsed = parseMailHeaders(inner, defaultSender);
-    if (parsed) results.push(parsed);
-  }
-  if (results.length > 0) return results;
-
-  // 2. Markdown `> ...` blockquote groups
-  const rawLines = cleaned.replace(/<[^>]+>/g, '').split('\n');
-  const quoteGroups: string[] = [];
-  let curGroup: string[] = [];
-  for (const line of rawLines) {
-    if (/^[ \t]*>/.test(line)) {
-      curGroup.push(line.replace(/^[ \t]*>+[ \t]?/, ''));
-    } else if (curGroup.length > 0) {
-      quoteGroups.push(curGroup.join('\n'));
-      curGroup = [];
-    }
-  }
-  if (curGroup.length > 0) quoteGroups.push(curGroup.join('\n'));
-  for (const grp of quoteGroups) {
-    const parsed = parseMailHeaders(grp, defaultSender);
-    if (parsed) results.push(parsed);
-  }
-  if (results.length > 0) return results;
-
-  // 3. Standalone `From: ... (Date|Sent|Time|To|Subject): ...` blocks
-  const plain = cleaned
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(?:p|div)>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/(\*\*|__|\*|_)/g, '');
-
-  const headerStartRe = /(?:^|\n)[ \t]*From:[ \t]*[^\n]+\n(?:[ \t]*(?:Date|Sent|Time|To|Subject):[ \t]*[^\n]+\n?)+/gi;
-  const headerMatches = [...plain.matchAll(headerStartRe)];
-  if (headerMatches.length > 0) {
-    for (let i = 0; i < headerMatches.length; i++) {
-      const m = headerMatches[i];
-      const start = m.index ?? 0;
-      const nextStart = i + 1 < headerMatches.length ? (headerMatches[i + 1].index ?? plain.length) : plain.length;
-      const chunk = plain.slice(start, nextStart).trim();
-      const parsed = parseMailHeaders(chunk, defaultSender);
-      if (parsed) {
-        const paras = parsed.text.split(/\n{2,}/);
-        const kept = paras.filter((p, idx) => {
-          if (idx === 0) return true;
-          return !/^(?:down in the|a second|another|moments later|seconds later|outside the|the screen|the inbox|a small pop|he |she |they )/i.test(p.trim());
-        });
-        results.push({ ...parsed, text: (kept.length ? kept : [paras[0]]).join('\n\n') });
-      }
-    }
-    if (results.length > 0) return results;
-  }
-
-  // 4. Explicit tagged IM lines: `[AIM] ...`, `[MSN] ...`, `[MySpace] ...`, `[IM] ...`, `[Text] ...`
-  const trimmed = plain.trim();
-  const tagMatch = trimmed.match(/^\[(?:AIM|MSN|IM|MySpace|Text|DM)\s*\]\s*:?\s*([\s\S]+)$/i);
-  if (tagMatch && tagMatch[1].trim()) {
-    return [{ sender: defaultSender, text: tagMatch[1].trim().slice(0, 450) }];
-  }
-
-  // 5. Inline AIM / MSN / MySpace Messenger lines:
-  //    `**taiga_k:** "coach kept us..."`, `**Taiga_K:** yo u alive?`, or `taiga_k: ...`
+function extractInlineImLines(rawText: string): Array<{ sender: string; text: string }> {
   const NON_HANDLE = /^(?:chapter|part|act|scene|location|status|mood|time|date|sent|from|to|subject|re|weather|outfit|clothes|clothing|inventory|note|notes|ooc|system|summary|recap|setting|warning|author|title|ps|p\.s\.|away|status\s*message|thought|thoughts|action)$/i;
 
-  const forInline = cleaned
+  const forInline = rawText
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(?:p|div|li)>/gi, '\n')
     .replace(/<(?:b|strong)\b[^>]*>([\s\S]*?)<\/(?:b|strong)>/gi, '**$1**')
@@ -642,14 +536,16 @@ function extractChatImBlocks(
     const line = rawLine.trim();
     if (!line) continue;
 
-    // Strip optional leading timestamp like `[5:41 PM]` or `(17:42)`
-    const noTs = line.replace(/^(?:\[[^\]]{1,16}\]|\([^)]{1,16}\))\s*/, '');
+    // Strip optional leading timestamp or italic wrapper around the whole line
+    const noTs = line
+      .replace(/^(?:\[[^\]]{1,16}\]|\([^)]{1,16}\))\s*/, '')
+      .replace(/^\*(?!\*)/, '');
 
     let handle = '';
     let rawMsg = '';
 
     // Case A: Bolded handle with optional timestamp inside or outside the bold markers
-    // e.g. `**T_Kagami10 [19:41]:** yo`, `**T_Kagami10** [19:41]: yo`, `**taiga_k:** "yo"`
+    // e.g. `**T_Kagami10 [19:41]:** yo`, `**T_Kagami10** [19:41]: yo`, `**Taiga_K:** also saw...`
     const boldMatch = noTs.match(/^(?:\*\*|__)([^*\n]+?)(?:\*\*|__)\s*(.*)$/);
     if (boldMatch) {
       const boldPart = boldMatch[1].trim();
@@ -670,7 +566,7 @@ function extractChatImBlocks(
       }
     }
 
-    // Case B: Unbolded screenname with timestamp or `_`/`.`/digit (e.g. `T_Kagami10 [19:41]: yo`, `taiga_k: yo`)
+    // Case B: Unbolded screenname with timestamp or `_`/`.`/digit (e.g. `Taiga_K: yo`, `T_Kagami10 [19:41]: yo`)
     if (!handle) {
       const plainMatch = noTs.match(/^([A-Za-z0-9_.-]{2,26})(?:\s*(\[[^\]]{1,16}\]|\([^)]{1,16}\)))?:\s+(.+)$/);
       if (plainMatch && (plainMatch[2] || /[_.\d]/.test(plainMatch[1]))) {
@@ -698,8 +594,112 @@ function extractChatImBlocks(
       inlineResults.push({ sender: handle.slice(0, 40), text: msgText.slice(0, 600) });
     }
   }
+  return inlineResults;
+}
 
-  if (inlineResults.length > 0) return inlineResults;
+function extractChatImBlocks(
+  rawContent: string,
+  defaultSender: string,
+): Array<{ sender: string; subject?: string; text: string }> {
+  const cleaned = String(rawContent || '')
+    .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '')
+    .replace(/<(?:reasoning|analysis|status|tracker|hud)\b[^>]*>[\s\S]*?<\/(?:reasoning|analysis|status|tracker|hud)\s*>/gi, '')
+    .replace(/\r/g, '');
+
+  const results: Array<{ sender: string; subject?: string; text: string }> = [];
+  const seenText = new Set<string>();
+  const pushUnique = (item: { sender: string; subject?: string; text: string }) => {
+    const key = `${item.sender.toLowerCase()}|${item.text.trim().toLowerCase()}`;
+    if (seenText.has(key)) return;
+    seenText.add(key);
+    results.push(item);
+  };
+
+  // 1. HTML <blockquote> blocks (supports both From:/Subject: mail AND inline handle: IMs)
+  const htmlQuotes = [...cleaned.matchAll(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi)];
+  for (const m of htmlQuotes) {
+    const inner = m[1]
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(?:p|div|li)>/gi, '\n')
+      .replace(/<(?:b|strong)\b[^>]*>([\s\S]*?)<\/(?:b|strong)>/gi, '**$1**')
+      .replace(/<[^>]+>/g, '')
+      .trim();
+    const mail = parseMailHeaders(inner, defaultSender);
+    if (mail) {
+      pushUnique(mail);
+    } else {
+      for (const im of extractInlineImLines(inner)) pushUnique(im);
+    }
+  }
+
+  // 2. Markdown `> ...` blockquote groups (supports both From:/Subject: mail AND inline handle: IMs)
+  const rawLines = cleaned.replace(/<(?!\/?(?:b|strong)\b)[^>]+>/gi, '').split('\n');
+  const quoteGroups: string[] = [];
+  const nonQuoteLines: string[] = [];
+  let curGroup: string[] = [];
+  for (const line of rawLines) {
+    if (/^[ \t]*>/.test(line)) {
+      curGroup.push(line.replace(/^[ \t]*>+[ \t]?/, ''));
+    } else {
+      if (curGroup.length > 0) {
+        quoteGroups.push(curGroup.join('\n'));
+        curGroup = [];
+      }
+      nonQuoteLines.push(line);
+    }
+  }
+  if (curGroup.length > 0) quoteGroups.push(curGroup.join('\n'));
+
+  for (const grp of quoteGroups) {
+    const mail = parseMailHeaders(grp, defaultSender);
+    if (mail) {
+      pushUnique(mail);
+    } else {
+      for (const im of extractInlineImLines(grp)) pushUnique(im);
+    }
+  }
+
+  // 3. Standalone `From: ... (Date|Sent|Time|To|Subject): ...` blocks outside blockquotes
+  const outsideRaw = nonQuoteLines.join('\n');
+  const plainOutside = outsideRaw
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/(\*\*|__|\*|_)/g, '');
+
+  const headerStartRe = /(?:^|\n)[ \t]*From:[ \t]*[^\n]+\n(?:[ \t]*(?:Date|Sent|Time|To|Subject):[ \t]*[^\n]+\n?)+/gi;
+  const headerMatches = [...plainOutside.matchAll(headerStartRe)];
+  if (headerMatches.length > 0) {
+    for (let i = 0; i < headerMatches.length; i++) {
+      const m = headerMatches[i];
+      const start = m.index ?? 0;
+      const nextStart = i + 1 < headerMatches.length ? (headerMatches[i + 1].index ?? plainOutside.length) : plainOutside.length;
+      const chunk = plainOutside.slice(start, nextStart).trim();
+      const parsed = parseMailHeaders(chunk, defaultSender);
+      if (parsed) {
+        const paras = parsed.text.split(/\n{2,}/);
+        const kept = paras.filter((p, idx) => {
+          if (idx === 0) return true;
+          return !/^(?:down in the|a second|another|moments later|seconds later|outside the|the screen|the inbox|a small pop|he |she |they )/i.test(p.trim());
+        });
+        pushUnique({ ...parsed, text: (kept.length ? kept : [paras[0]]).join('\n\n') });
+      }
+    }
+  }
+
+  // 4. Inline AIM / MSN / MySpace Messenger lines outside blockquotes
+  for (const im of extractInlineImLines(outsideRaw)) {
+    pushUnique(im);
+  }
+
+  if (results.length > 0) return results;
+
+  // 5. Explicit tagged IM lines: `[AIM] ...`, `[MSN] ...`, `[MySpace] ...`, `[IM] ...`, `[Text] ...`
+  const trimmed = plainOutside.trim();
+  const tagMatch = trimmed.match(/^\[(?:AIM|MSN|IM|MySpace|Text|DM)\s*\]\s*:?\s*([\s\S]+)$/i);
+  if (tagMatch && tagMatch[1].trim()) {
+    return [{ sender: defaultSender, text: tagMatch[1].trim().slice(0, 450) }];
+  }
 
   return [];
 }
