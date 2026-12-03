@@ -1,9 +1,10 @@
 /**
- * LumiOS '06 (v2.2.2) — Lumiverse Spindle Backend
+ * LumiOS '06 (v2.3.0) — Lumiverse Spindle Backend
  *
- * - Strict MySpace/AIM/MSN message parser (reads exact blockquote & From/Date/Sent/Subject blocks;
- *   never pulls normal RP narration or status trackers into Inbox/Messenger)
- * - Higher-res photo limit for crisp MySpace post pictures
+ * - Regen/Swipe-aware MySpace/AIM/MSN sync (reads active swipe content and updates/removes
+ *   stale synced messages automatically when you regenerate or swipe in Lumiverse)
+ * - Single & Bulk Delete for MySpace Inbox / Messenger messages (tracks dismissed sync IDs)
+ * - Delete Posts on My Page
  * - Photo posts with comments from {{char}}, Top Friends, & random 2006 NPCs
  * - Multi-character MySpace Group Chat & cute 2006 retro HTML IM bubbles in main chat
  * - Operator-scoped safe (`userId` + `frontendSessionId`)
@@ -120,6 +121,7 @@ interface ChatPCData {
   wall: WallComment[];
   groupChat: GroupMessage[];
   im: ImMessage[];
+  dismissedSyncIds: string[];
   notes: string;
   injectEnabled: boolean;
   chatSyncEnabled: boolean;
@@ -187,6 +189,7 @@ function defaultChatData(charName = 'Character', userName = 'You'): ChatPCData {
     wall: [],
     groupChat: [],
     im: [],
+    dismissedSyncIds: [],
     notes: '',
     injectEnabled: false,
     chatSyncEnabled: false,
@@ -197,6 +200,17 @@ function defaultChatData(charName = 'Character', userName = 'You'): ChatPCData {
 function replyTo(payload: Record<string, unknown>, userId?: string, frontendSessionId?: string) {
   const opts = frontendSessionId ? { frontendSessionId } : undefined;
   spindle.sendToFrontend(payload, userId, opts);
+}
+
+/**
+ * Always read the currently active swipe if Lumiverse stores swipes separately from `content`.
+ */
+function getActiveMessageContent(m: any): string {
+  const swipeId = typeof m?.swipe_id === 'number' && m.swipe_id >= 0 ? m.swipe_id : 0;
+  if (Array.isArray(m?.swipes) && typeof m.swipes[swipeId] === 'string' && m.swipes[swipeId].trim()) {
+    return m.swipes[swipeId];
+  }
+  return typeof m?.content === 'string' ? m.content : '';
 }
 
 function cleanProse(raw: string): string {
@@ -307,6 +321,7 @@ async function readChatData(chatId: string, charName: string, userName: string, 
     wall: Array.isArray(saved.wall) ? saved.wall : [],
     groupChat: Array.isArray(saved.groupChat) ? saved.groupChat : [],
     im: Array.isArray(saved.im) ? saved.im : [],
+    dismissedSyncIds: Array.isArray(saved.dismissedSyncIds) ? saved.dismissedSyncIds.map(String).slice(-120) : [],
     notes: typeof saved.notes === 'string' ? saved.notes : '',
     injectEnabled: Boolean(saved.injectEnabled),
     chatSyncEnabled: Boolean(saved.chatSyncEnabled),
@@ -360,15 +375,16 @@ async function getChatContext(chatId: string, userId?: string) {
     try { character = await spindle.characters.get(charId); } catch {}
   }
 
+  // Fetch non-light messages so active swipes (`swipes` + `swipe_id`) are always accurate after regen
   let messages: any[] = [];
   try {
-    messages = await spindle.chat.getMessages(chatId, { tail: 16, light: true });
+    messages = await spindle.chat.getMessages(chatId, { tail: 20 });
   } catch {
-    try { messages = await spindle.chat.getMessages(chatId, { tail: 16 }); } catch {}
+    try { messages = await spindle.chat.getMessages(chatId, { tail: 20, light: true }); } catch {}
   }
 
   const valid = (Array.isArray(messages) ? messages : [])
-    .filter((m) => String(m?.role || '').toLowerCase() !== 'system' && typeof m?.content === 'string' && m.content.trim());
+    .filter((m) => String(m?.role || '').toLowerCase() !== 'system' && getActiveMessageContent(m).trim());
 
   let userName = 'You';
   let fallbackCharName = '';
@@ -406,7 +422,7 @@ async function getChatContext(chatId: string, userId?: string) {
       const spk = String(m.role).toLowerCase() === 'user'
         ? (m.name || userName)
         : (m.name || characterName);
-      return `${spk}: ${cleanProse(m.content).slice(0, 650)}`;
+      return `${spk}: ${cleanProse(getActiveMessageContent(m)).slice(0, 650)}`;
     })
     .join('\n\n');
 
@@ -458,9 +474,6 @@ function slangRule(mode: SlangMode): string {
     : "Keep the writing grounded and natural in each character's normal voice—still formatted for a 2006 MySpace page or group chat, just without forced 2006 slang.";
 }
 
-/**
- * Cute 2006 retro AIM/MSN HTML bubble for messages mirrored into the main Lumiverse chat.
- */
 function formatCuteImHtml(sender: string, text: string, isUser: boolean, isNudge: boolean): string {
   const barBg = isUser
     ? 'linear-gradient(90deg,#ec4899,#f472b6)'
@@ -476,9 +489,6 @@ function formatCuteImHtml(sender: string, text: string, isUser: boolean, isNudge
   return `<div data-lumios-im="1" style="max-width:340px;margin:4px 0;border:1.5px solid ${borderCol};border-radius:9px;overflow:hidden;font-family:Tahoma,Verdana,sans-serif;font-size:12px;box-shadow:0 3px 10px rgba(0,0,0,0.22);background:${bodyBg};"><div style="display:flex;justify-content:space-between;align-items:center;padding:3px 8px;background:${barBg};color:#fff;font-size:10px;font-weight:800;letter-spacing:0.03em;"><span>💬 AIM / MSN '06</span><span style="opacity:0.9;">${escapeHtml(timeStr)}</span></div><div style="padding:7px 9px;">${bodyHtml}</div></div>`;
 }
 
-/**
- * Parse a clean header+body block (From / Date / Sent / Time / To / Subject).
- */
 function parseMailHeaders(
   blockText: string,
   defaultSender: string,
@@ -519,7 +529,6 @@ function parseMailHeaders(
       bodyStartIdx = i;
       break;
     }
-    // First non-empty line wasn't a mail header -> not a mail block
     return null;
   }
 
@@ -540,11 +549,6 @@ function parseMailHeaders(
   };
 }
 
-/**
- * STRICT MySpace / AIM / MSN extractor.
- * Only pulls actual formatted mail/IM cards from chat—NEVER general RP narration
- * or `{17:42 | ...}` status trackers.
- */
 function extractChatImBlocks(
   rawContent: string,
   defaultSender: string,
@@ -556,7 +560,7 @@ function extractChatImBlocks(
 
   const results: Array<{ sender: string; subject?: string; text: string }> = [];
 
-  // 1. Check HTML <blockquote>...</blockquote> blocks first
+  // 1. HTML <blockquote> blocks
   const htmlQuotes = [...cleaned.matchAll(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi)];
   for (const m of htmlQuotes) {
     const inner = m[1]
@@ -569,11 +573,10 @@ function extractChatImBlocks(
   }
   if (results.length > 0) return results;
 
-  // 2. Check Markdown `> ...` blockquote groups (exact card boundaries, zero narration leak!)
+  // 2. Markdown `> ...` blockquote groups
   const rawLines = cleaned.replace(/<[^>]+>/g, '').split('\n');
   const quoteGroups: string[] = [];
   let curGroup: string[] = [];
-
   for (const line of rawLines) {
     if (/^[ \t]*>/.test(line)) {
       curGroup.push(line.replace(/^[ \t]*>+[ \t]?/, ''));
@@ -583,14 +586,13 @@ function extractChatImBlocks(
     }
   }
   if (curGroup.length > 0) quoteGroups.push(curGroup.join('\n'));
-
   for (const grp of quoteGroups) {
     const parsed = parseMailHeaders(grp, defaultSender);
     if (parsed) results.push(parsed);
   }
   if (results.length > 0) return results;
 
-  // 3. Check standalone (non-quoted) `From: ... (Date|Sent|Time|To|Subject): ...` blocks
+  // 3. Standalone `From: ... (Date|Sent|Time|To|Subject): ...` blocks
   const plain = cleaned
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(?:p|div)>/gi, '\n')
@@ -607,7 +609,6 @@ function extractChatImBlocks(
       const chunk = plain.slice(start, nextStart).trim();
       const parsed = parseMailHeaders(chunk, defaultSender);
       if (parsed) {
-        // Trim trailing third-person narration paragraphs
         const paras = parsed.text.split(/\n{2,}/);
         const kept = paras.filter((p, idx) => {
           if (idx === 0) return true;
@@ -619,17 +620,22 @@ function extractChatImBlocks(
     if (results.length > 0) return results;
   }
 
-  // 4. Explicit tagged IM lines only: `[AIM] ...`, `[MSN] ...`, `[MySpace] ...`, `[IM] ...`, `[Text] ...`
+  // 4. Explicit tagged IM lines: `[AIM] ...`, `[MSN] ...`, `[MySpace] ...`, `[IM] ...`, `[Text] ...`
   const trimmed = plain.trim();
   const tagMatch = trimmed.match(/^\[(?:AIM|MSN|IM|MySpace|Text|DM)\s*\]\s*:?\s*([\s\S]+)$/i);
   if (tagMatch && tagMatch[1].trim()) {
     return [{ sender: defaultSender, text: tagMatch[1].trim().slice(0, 450) }];
   }
 
-  // Otherwise it's normal RP narration—do NOT pull it into Inbox/Messenger!
   return [];
 }
 
+/**
+ * Regen/Swipe-aware chat sync:
+ * - If a message was regenerated/swiped/edited, replaces its old `chat_sync_<mid>_*` entries in place
+ *   (or removes them if the new regen no longer contains a MySpace/IM card).
+ * - If `rebuildSynced` is true (user clicked ↻ Pull from Chat), clears dismissedSyncIds & rebuilds cleanly.
+ */
 function mergeSyncedMainChatMessages(
   data: ChatPCData,
   ctxInfo: any,
@@ -641,24 +647,26 @@ function mergeSyncedMainChatMessages(
 
   let changed = false;
 
-  // Clean out old mis-parsed `fromChat` entries when pulling fresh or if old tracker junk exists
-  const hadJunk = data.im.some((m) => m.fromChat && (/^\{.*\|.*\}$/m.test(m.text) || m.text.startsWith('{')));
-  if (rebuildSynced || hadJunk) {
+  if (rebuildSynced) {
+    data.dismissedSyncIds = [];
     const beforeLen = data.im.length;
     data.im = data.im.filter((m) => !m.fromChat);
     if (data.im.length !== beforeLen) changed = true;
   }
 
+  const dismissed = new Set(data.dismissedSyncIds || []);
   const msgs = ctxInfo.validMessages;
-  const existingIds = new Set(data.im.map((m) => m.id));
-  const startIdx = Math.max(0, msgs.length - 12);
+  const startIdx = Math.max(0, msgs.length - 16);
+  const recentMids = new Set<string>();
   let newestBotIm: ImMessage | null = null;
 
   for (let i = startIdx; i < msgs.length; i++) {
     const m = msgs[i];
     const mid = String(m.id || '');
-    const raw = String(m.content || '').trim();
+    const raw = getActiveMessageContent(m).trim();
     if (!mid || !raw) continue;
+    recentMids.add(mid);
+
     if (m.metadata?.lumios_06_origin || raw.includes('data-lumios-im="1"')) {
       data.lastSyncedChatMsgId = mid;
       continue;
@@ -668,10 +676,15 @@ function mergeSyncedMainChatMessages(
     const defaultSender = isUser ? (data.myProfile.displayName || ctxInfo.userName) : (m.name || ctxInfo.characterName);
     const blocks = extractChatImBlocks(raw, defaultSender);
 
+    const prefix = `chat_sync_${mid}_`;
+    const existingForMid = data.im.filter((x) => x.id.startsWith(prefix));
+
+    // Build expected entries (excluding user-dismissed ones unless rebuildSynced)
+    const expected: ImMessage[] = [];
     blocks.forEach((blk, idx) => {
-      const syncId = `chat_sync_${mid}_${idx}`;
-      if (existingIds.has(syncId)) return;
-      const imItem: ImMessage = {
+      const syncId = `${prefix}${idx}`;
+      if (!rebuildSynced && dismissed.has(syncId)) return;
+      expected.push({
         id: syncId,
         sender: blk.sender,
         ...(blk.subject ? { subject: blk.subject } : {}),
@@ -679,14 +692,43 @@ function mergeSyncedMainChatMessages(
         text: blk.text,
         fromChat: true,
         createdAt: Date.now() + idx * 500,
-      };
-      data.im.push(imItem);
-      existingIds.add(syncId);
-      changed = true;
-      if (!isUser) newestBotIm = imItem;
+      });
     });
 
+    const sameAsExisting =
+      existingForMid.length === expected.length &&
+      existingForMid.every(
+        (ex, idx) =>
+          ex.id === expected[idx].id &&
+          ex.text === expected[idx].text &&
+          (ex.subject || '') === (expected[idx].subject || '') &&
+          ex.sender === expected[idx].sender,
+      );
+
+    if (!sameAsExisting) {
+      // Remove stale/regenerated versions for this message ID and append the fresh ones
+      data.im = data.im.filter((x) => !x.id.startsWith(prefix));
+      for (const item of expected) {
+        data.im.push(item);
+        if (!isUser) newestBotIm = item;
+      }
+      changed = true;
+    }
+
     data.lastSyncedChatMsgId = mid;
+  }
+
+  // Also prune any `fromChat` messages whose source chat message was deleted from the chat
+  if (rebuildSynced) {
+    const pruned = data.im.filter((m) => {
+      if (!m.fromChat || !m.id.startsWith('chat_sync_')) return true;
+      const midPart = m.id.slice('chat_sync_'.length).replace(/_\d+$/, '');
+      return recentMids.has(midPart);
+    });
+    if (pruned.length !== data.im.length) {
+      data.im = pruned;
+      changed = true;
+    }
   }
 
   if (data.im.length > 60) data.im = data.im.slice(-60);
@@ -930,7 +972,7 @@ Return ONLY valid JSON matching this shape (no markdown fences):
   };
 
   data.myPosts.unshift(post);
-  data.myPosts = data.myPosts.slice(0, 12);
+  data.myPosts = data.myPosts.slice(0, 20);
   data.myProfile.hits = (data.myProfile.hits || 420) + Math.floor(Math.random() * 14) + 2;
   await writeChatData(chatId, data, userId);
   return data;
@@ -1239,8 +1281,36 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         const info = await getChatContext(chatId, userId);
         const data = await readChatData(chatId, info.characterName, info.userName, userId);
         const merged = mergeSyncedMainChatMessages(data, info, true);
-        if (merged.changed) await writeChatData(chatId, data, userId);
+        await writeChatData(chatId, data, userId);
         ok({ data, pulled: merged.changed });
+        break;
+      }
+
+      case 'rpc06_delete_im': {
+        const chatId = String(payload.chatId || '');
+        if (!chatId) throw new Error('Open a chat first.');
+        const ids = Array.isArray(payload.ids) ? payload.ids.map(String) : [];
+        const idSet = new Set(ids);
+        const data = await readChatData(chatId, 'Character', 'You', userId);
+        const dismissed = new Set(data.dismissedSyncIds || []);
+        for (const id of idSet) {
+          if (id.startsWith('chat_sync_')) dismissed.add(id);
+        }
+        data.im = data.im.filter((m) => !idSet.has(m.id));
+        data.dismissedSyncIds = [...dismissed].slice(-120);
+        await writeChatData(chatId, data, userId);
+        ok({ data });
+        break;
+      }
+
+      case 'rpc06_delete_post': {
+        const chatId = String(payload.chatId || '');
+        const postId = String(payload.postId || '');
+        if (!chatId || !postId) throw new Error('Missing post ID.');
+        const data = await readChatData(chatId, 'Character', 'You', userId);
+        data.myPosts = data.myPosts.filter((p) => p.id !== postId);
+        await writeChatData(chatId, data, userId);
+        ok({ data });
         break;
       }
 
@@ -1400,7 +1470,12 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         const chatId = String(payload.chatId || '');
         if (!chatId) throw new Error('Open a chat first.');
         const data = await readChatData(chatId, 'Character', 'You', userId);
+        const dismissed = new Set(data.dismissedSyncIds || []);
+        for (const m of data.im) {
+          if (m.id.startsWith('chat_sync_')) dismissed.add(m.id);
+        }
         data.im = [];
+        data.dismissedSyncIds = [...dismissed].slice(-120);
         await writeChatData(chatId, data, userId);
         ok({ data });
         break;
