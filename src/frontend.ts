@@ -255,7 +255,8 @@ const STYLE_CSS = `
   padding: 12px !important; box-sizing: border-box !important;
   font-family: Tahoma, Verdana, Arial, sans-serif !important;
   opacity: 0 !important; pointer-events: none !important;
-  transition: opacity 0.18s ease !important;
+  will-change: opacity !important;
+  transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 #rpc06_overlay.open { opacity: 1 !important; pointer-events: auto !important; }
 #rpc06_overlay *, #rpc06_overlay *::before, #rpc06_overlay *::after { box-sizing: border-box !important; margin: 0; padding: 0; }
@@ -265,10 +266,11 @@ const STYLE_CSS = `
   display: flex !important; flex-direction: column !important;
   border-radius: 12px !important; overflow: hidden !important;
   border: 2px solid #0b3c9e !important; box-shadow: 0 20px 55px rgba(0,0,0,0.75) !important;
-  transform: translateY(14px) scale(0.98) !important;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  transform: translate3d(0, 18px, 0) scale(0.985) !important;
+  will-change: transform !important; backface-visibility: hidden !important;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
-#rpc06_overlay.open .pc-shell { transform: translateY(0) scale(1) !important; }
+#rpc06_overlay.open .pc-shell { transform: translate3d(0, 0, 0) scale(1) !important; }
 @media (max-width: 600px) {
   #rpc06_overlay { padding: 0 !important; align-items: flex-end !important; }
   #rpc06_overlay .pc-shell { max-width: 100% !important; height: 92dvh !important; max-height: 92dvh !important; border-radius: 14px 14px 0 0 !important; border-bottom: 0 !important; padding-bottom: env(safe-area-inset-bottom, 0px) !important; }
@@ -300,19 +302,19 @@ const STYLE_CSS = `
   position: absolute !important; inset: 5px !important; display: flex !important; flex-direction: column !important;
   border-radius: 8px 8px 4px 4px !important; border: 2px solid #0054e3 !important; background: #ece9d8 !important; color: #111 !important;
   box-shadow: 0 10px 26px rgba(0,0,0,0.52) !important; overflow: hidden !important; z-index: 5 !important;
-  opacity: 0 !important; transform: translateY(12px) scale(0.98) !important; pointer-events: none !important;
-  transition: opacity 0.18s ease, transform 0.2s ease !important;
+  opacity: 0 !important; transform: translate3d(0, 14px, 0) scale(0.985) !important; pointer-events: none !important;
+  will-change: transform, opacity !important; backface-visibility: hidden !important;
+  transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
-#rpc06_overlay .pc-win.open { opacity: 1 !important; transform: translateY(0) scale(1) !important; pointer-events: auto !important; }
+#rpc06_overlay .pc-win.open { opacity: 1 !important; transform: translate3d(0, 0, 0) scale(1) !important; pointer-events: auto !important; }
 #rpc06_overlay .pc-win-bar { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important; padding: 5px 8px !important; background: linear-gradient(180deg, #0997ff 0%, #0053ee 15%, #0050ee 85%, #06f 100%) !important; color: #fff !important; flex: none !important; }
 #rpc06_overlay .pc-win-title { font-size: 11.5px !important; font-weight: 700 !important; text-shadow: 1px 1px 1px rgba(0,0,0,0.5) !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
 #rpc06_overlay .pc-win-btns { display: flex !important; gap: 4px !important; flex: none !important; }
 #rpc06_overlay .pc-win-btn { width: 21px !important; height: 21px !important; border-radius: 3px !important; border: 1px solid #fff !important; background: linear-gradient(180deg, #3c8eff, #1c5ed6) !important; color: #fff !important; font-size: 11px !important; font-weight: 800 !important; display: grid !important; place-items: center !important; cursor: pointer !important; }
 #rpc06_overlay .pc-win-btn.red { background: linear-gradient(180deg, #f07b63, #d4371d) !important; }
-#rpc06_overlay .pc-win-body { flex: 1 !important; min-height: 0 !important; overflow-y: auto !important; -webkit-overflow-scrolling: touch !important; background: #ece9d8 !important; color: #111 !important; }
-
-#rpc06_overlay .xp-btn { padding: 5px 9px !important; border-radius: 3px !important; border: 1px solid #003c74 !important; background: linear-gradient(180deg, #fff 0%, #ecebe6 55%, #d8d5c9 100%) !important; color: #111 !important; font-family: Tahoma, Verdana, sans-serif !important; font-size: 11px !important; font-weight: 700 !important; cursor: pointer !important; }
-#rpc06_overlay .xp-btn:disabled { opacity: 0.5 !important; cursor: wait !important; }
+#rpc06_overlay .pc-win-body { flex: 1 !important; min-height: 0 !important; overflow-y: auto !important; -webkit-overflow-scrolling: touch !important; background: #ece9d8 !important; color: #111 !important; contain: layout style paint !important; }
+@keyframes pc-soft-fade { from { opacity: 0.45; } to { opacity: 1; } }
+#rpc06_overlay .pc-win-body.fade { animation: pc-soft-fade 0.16s ease-out !important; }
 #rpc06_overlay .xp-btn.blue { background: linear-gradient(180deg, #3a7be0, #1a54b8) !important; color: #fff !important; border-color: #0e357d !important; }
 #rpc06_overlay .xp-btn.pink { background: linear-gradient(180deg, #ec4899, #be185d) !important; color: #fff !important; border-color: #831843 !important; }
 
@@ -664,8 +666,8 @@ export function setup(ctx: any) {
   let errText = '';
   let eightBallText = 'Ask a question & tap Shake!';
   let notesSaveTimer: ReturnType<typeof setTimeout> | null = null;
-
-  // Persistent Monitor Shell
+  let lastRenderedHtml = '';
+  let lastRenderedApp: AppId = 'desktop';
   document.getElementById('rpc06_overlay')?.remove();
   const overlay = document.createElement('div');
   overlay.id = 'rpc06_overlay';
@@ -1146,17 +1148,20 @@ export function setup(ctx: any) {
       ? data.im.map((m: any) =>
           m.isNudge
             ? `<div class="im-line im-nudge-line">— ${esc(m.sender)} just sent a Nudge! —</div>`
-            : `<div class="im-line"><span class="im-sender ${m.isUser ? 'u' : 'c'}">${esc(m.sender)}:</span>${esc(m.text)}${m.fromChat ? `<span class="im-sync-tag">from chat</span>` : ''}</div>`
+            : `<div class="im-line"><span class="im-sender ${m.isUser ? 'u' : 'c'}">${esc(m.sender)}:</span><span style="white-space:pre-wrap;">${esc(m.text)}</span>${m.fromChat ? `<span class="im-sync-tag">from chat</span>` : ''}</div>`
         ).join('')
-      : `<div style="color:#666;font-style:italic;font-size:11.5px;">Start an IM chat with ${esc(charName)}—turn on <b>2-Way Sync</b> so texts appear as cute retro AIM/MSN cards in your main chat!</div>`;
+      : `<div style="color:#666;font-style:italic;font-size:11.5px;">Start an IM chat with ${esc(charName)}—or tap <b>↻ Pull</b> above to import MySpace/IM messages from your main chat!</div>`;
 
     return `
       <div class="im-wrap">
         <div class="im-away">
-          <span><b>Away:</b> ${esc(data.profile?.awayMsg || "brb, don't wait up.")}</span>
-          <button type="button" class="xp-btn ${data.chatSyncEnabled ? 'blue' : ''}" data-act="toggleChatSync" ${!currentChatId ? 'disabled' : ''} style="padding:2px 7px !important;font-size:10px !important;flex:none;">
-            ${data.chatSyncEnabled ? '🔗 2-Way Sync: ON' : '🔗 2-Way Sync: OFF'}
-          </button>
+          <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>Away:</b> ${esc(data.profile?.awayMsg || "brb, don't wait up.")}</span>
+          <div style="display:flex;gap:4px;flex:none;">
+            <button type="button" class="xp-btn" data-act="pullChat" ${busy || !currentChatId ? 'disabled' : ''} style="padding:2px 7px !important;font-size:10px !important;" title="Pull recent MySpace/IM messages from main chat">↻ Pull</button>
+            <button type="button" class="xp-btn ${data.chatSyncEnabled ? 'blue' : ''}" data-act="toggleChatSync" ${!currentChatId ? 'disabled' : ''} style="padding:2px 7px !important;font-size:10px !important;">
+              ${data.chatSyncEnabled ? '🔗 Sync: ON' : '🔗 Sync: OFF'}
+            </button>
+          </div>
         </div>
         ${errText ? `<div class="cp-err" style="margin:6px;">${esc(errText)}</div>` : ''}
         <div class="im-log" id="im_log">${imLines}</div>
@@ -1313,8 +1318,66 @@ export function setup(ctx: any) {
     if (activeApp === 'desktop') {
       winEl.classList.remove('open');
       taskMidEl.innerHTML = '';
+      lastRenderedApp = 'desktop';
       return;
     }
+
+    const titles: Record<Exclude<AppId, 'desktop'>, string> = {
+      myspace: '🌐 MySpace.com — Internet Explorer',
+      messenger: `💬 Messenger — ${info?.characterName || 'Buddy'}`,
+      winamp: "🎵 Winamp '06",
+      eightball: '🎱 Magic 8-Ball',
+      notepad: '📝 Notepad',
+      control: '⚙️ Control Panel',
+    };
+    winTitleEl.textContent = titles[activeApp];
+
+    const nextHtml =
+      activeApp === 'myspace' ? renderMySpaceHtml()
+      : activeApp === 'messenger' ? renderMessengerHtml()
+      : activeApp === 'winamp' ? renderWinampHtml()
+      : activeApp === 'eightball' ? renderEightBallHtml()
+      : activeApp === 'notepad' ? renderNotepadHtml()
+      : renderControlPanelHtml();
+
+    const appChanged = lastRenderedApp !== activeApp;
+    const htmlChanged = nextHtml !== lastRenderedHtml;
+
+    if (htmlChanged) {
+      const prevScroll = preserveScroll && !appChanged ? winBodyEl.scrollTop : 0;
+      winBodyEl.innerHTML = nextHtml;
+      lastRenderedHtml = nextHtml;
+
+      if (!preserveScroll || appChanged) {
+        winBodyEl.classList.remove('fade');
+        void winBodyEl.offsetWidth;
+        winBodyEl.classList.add('fade');
+      }
+
+      if (activeApp === 'messenger') {
+        const log = winBodyEl.querySelector('#im_log');
+        if (log) log.scrollTop = log.scrollHeight;
+      } else if (activeApp === 'myspace' && msTab === 'group') {
+        const log = winBodyEl.querySelector('#gc_log');
+        if (log) log.scrollTop = log.scrollHeight;
+      } else {
+        winBodyEl.scrollTop = prevScroll;
+      }
+    }
+
+    lastRenderedApp = activeApp;
+    winEl.classList.add('open');
+
+    const shortLbl: Record<Exclude<AppId, 'desktop'>, string> = {
+      myspace: "🌐 MySpace '06",
+      messenger: '💬 Messenger',
+      winamp: '🎵 Winamp',
+      eightball: '🎱 8-Ball',
+      notepad: '📝 Notepad',
+      control: '⚙️ Control Panel',
+    };
+    taskMidEl.innerHTML = `<button type="button" class="pc-task-item" data-act="desktop">${shortLbl[activeApp]}</button>`;
+  }
 
     const prevScroll = preserveScroll ? winBodyEl.scrollTop : 0;
     const titles: Record<Exclude<AppId, 'desktop'>, string> = {
@@ -1402,8 +1465,8 @@ export function setup(ctx: any) {
     toastEl.classList.remove('show');
     clockEl.textContent = formatClock();
     if (!clockTimer) clockTimer = setInterval(() => { clockEl.textContent = formatClock(); }, 30_000);
-    overlay.classList.add('open');
-    renderWindow(false);
+    renderWindow(true);
+    requestAnimationFrame(() => overlay.classList.add('open'));
     void loadPC();
   }
 
@@ -1631,6 +1694,17 @@ export function setup(ctx: any) {
       data.chatSyncEnabled = !data.chatSyncEnabled;
       renderWindow(true);
       await rpc('rpc06_set_flags', { chatId: currentChatId, chatSyncEnabled: data.chatSyncEnabled }).catch(() => {});
+      if (data.chatSyncEnabled) {
+        const pulled = await rpc('rpc06_pull_from_chat', { chatId: currentChatId }).catch(() => null);
+        if (pulled?.data) { data = pulled.data; renderWindow(true); }
+      }
+    } else if (act === 'pullChat' && currentChatId && !busy) {
+      busy = true; errText = ''; renderWindow(true);
+      try {
+        const res = await rpc('rpc06_pull_from_chat', { chatId: currentChatId }, 15000);
+        if (res?.data) data = res.data;
+      } catch (err: any) { errText = err?.message || String(err); }
+      finally { busy = false; renderWindow(true); }
     } else if (act === 'clearIm' && currentChatId) {
       const res = await rpc('rpc06_clear_im', { chatId: currentChatId }).catch(() => null);
       if (res?.data) data = res.data;
@@ -1820,4 +1894,4 @@ export function setup(ctx: any) {
     overlay.remove();
     styleEl.remove();
   };
-      }
+   }
