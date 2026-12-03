@@ -333,9 +333,7 @@ const STYLE_CSS = `
   position: fixed !important;
   inset: 0 !important;
   z-index: 41200 !important;
-  background: rgba(5, 8, 16, 0.78) !important;
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
+  background: rgba(5, 8, 16, 0.76) !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -344,7 +342,7 @@ const STYLE_CSS = `
   font-family: Tahoma, Verdana, Arial, sans-serif !important;
   opacity: 0 !important;
   pointer-events: none !important;
-  transition: opacity 0.24s ease !important;
+  transition: opacity 0.2s ease !important;
 }
 #rpc06_overlay.open { opacity: 1 !important; pointer-events: auto !important; }
 #rpc06_overlay *, #rpc06_overlay *::before, #rpc06_overlay *::after {
@@ -724,6 +722,9 @@ const STYLE_CSS = `
 #rpc06_overlay .ms-bul { padding: 6px 8px !important; background: var(--ms-cmt-in) !important; border-left: 3px solid var(--ms-head2-fg) !important; }
 #rpc06_overlay .ms-bul-subj { font-weight: 800 !important; color: var(--ms-link) !important; margin-bottom: 2px !important; }
 #rpc06_overlay .ms-bul-date { font-size: 9.5px !important; color: var(--ms-muted) !important; margin-bottom: 4px !important; }
+#rpc06_overlay .ms-post-img { width: 100% !important; max-height: 220px !important; object-fit: cover !important; border-radius: 4px !important; border: 1.5px solid var(--ms-card-border) !important; margin: 5px 0 6px !important; display: block !important; }
+#rpc06_overlay .ms-draft-pic { display: flex !important; align-items: center !important; gap: 8px !important; padding: 5px 7px !important; background: var(--ms-cmt-in) !important; border: 1px dashed var(--ms-card-border) !important; border-radius: 4px !important; }
+#rpc06_overlay .ms-draft-pic img { width: 44px !important; height: 44px !important; object-fit: cover !important; border-radius: 3px !important; }
 
 #rpc06_overlay .ms-comment { display: grid !important; grid-template-columns: 74px 1fr !important; gap: 6px !important; border: 1px solid var(--ms-card-border) !important; background: var(--ms-cmt-bg) !important; padding: 5px !important; }
 #rpc06_overlay .ms-comment-who { font-weight: 800 !important; color: var(--ms-link) !important; font-size: 10px !important; word-break: break-word !important; }
@@ -763,8 +764,11 @@ const STYLE_CSS = `
 #rpc06_overlay .wa-vol { display: flex !important; align-items: center !important; gap: 8px !important; font-size: 10.5px !important; color: #9ca3af !important; }
 #rpc06_overlay .wa-vol input { flex: 1 !important; accent-color: #4ade80 !important; }
 #rpc06_overlay .wa-list { display: flex !important; flex-direction: column !important; gap: 4px !important; }
-#rpc06_overlay .wa-track { display: flex !important; justify-content: space-between !important; gap: 8px !important; padding: 6px 8px !important; background: #111318 !important; border: 1px solid #2b303d !important; color: #bef264 !important; font-size: 11px !important; cursor: pointer !important; text-align: left !important; }
+#rpc06_overlay .wa-track-row { display: flex !important; gap: 4px !important; align-items: stretch !important; }
+#rpc06_overlay .wa-track { flex: 1 !important; min-width: 0 !important; display: flex !important; justify-content: space-between !important; gap: 8px !important; padding: 6px 8px !important; background: #111318 !important; border: 1px solid #2b303d !important; color: #bef264 !important; font-size: 11px !important; cursor: pointer !important; text-align: left !important; }
 #rpc06_overlay .wa-track.on { background: #1e3a8a !important; color: #fff !important; border-color: #60a5fa !important; }
+#rpc06_overlay .wa-del { width: 26px !important; flex: none !important; background: #1f1318 !important; border: 1px solid #4c1d2e !important; color: #fda4af !important; font-weight: 800 !important; font-size: 12px !important; cursor: pointer !important; }
+#rpc06_overlay .wa-del:hover { background: #991b1b !important; color: #fff !important; }
 
 /* ---------- Magic 8-Ball, Notepad, Control Panel ---------- */
 #rpc06_overlay .eb-wrap { padding: 16px !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: 14px !important; text-align: center !important; }
@@ -807,8 +811,7 @@ function formatClock(): string {
 function formatStamp(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
-
-function compressImage(file: File, maxDim = 900): Promise<string> {
+function compressImage(file: File, maxDim = 640, quality = 0.74): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read image'));
@@ -821,7 +824,7 @@ function compressImage(file: File, maxDim = 900): Promise<string> {
         cv.width = Math.max(1, Math.round(img.width * scale));
         cv.height = Math.max(1, Math.round(img.height * scale));
         cv.getContext('2d')?.drawImage(img, 0, 0, cv.width, cv.height);
-        resolve(cv.toDataURL('image/jpeg', 0.82));
+        resolve(cv.toDataURL('image/jpeg', quality));
       };
       img.src = String(reader.result || '');
     };
@@ -832,6 +835,7 @@ function compressImage(file: File, maxDim = 900): Promise<string> {
 const POS_KEY = 'rpc06_pill_pos_v2';
 const HIDE_KEY = 'rpc06_pill_hidden_v2';
 const WP_IMG_KEY = 'rpc06_custom_wp_v1';
+const MY_AVATAR_KEY = 'rpc06_my_avatar_v1';
 const msBgKey = (chatId: string, target: 'bot' | 'my') => `rpc06_msbg_${chatId}_${target}`;
 
 export function setup(ctx: any) {
@@ -981,6 +985,9 @@ export function setup(ctx: any) {
   let settings = { connectionId: '', slangMode: 'y2k' as 'y2k' | 'natural', wallpaper: 'bliss' as WallpaperId, imToastEnabled: true };
   let customWallpaperUrl = '';
   try { customWallpaperUrl = localStorage.getItem(WP_IMG_KEY) || ''; } catch {}
+  let myAvatarUrl = '';
+  try { myAvatarUrl = localStorage.getItem(MY_AVATAR_KEY) || ''; } catch {}
+  let draftPostPhoto = '';
   let data: any = {
     profile: { mood: 'contemplative', status: 'online', songTitle: 'Welcome to the Black Parade', songArtist: 'My Chemical Romance', songUrl: '', aboutMe: '', awayMsg: 'brb', hits: 1337, updatedAt: 0 },
     botDecor: { theme: 'classic', accentColor: '', cardColor: '', font: 'verdana', borderStyle: 'solid', sparkles: false, marquee: '', blinkies: ['2006_vibes', 'music_life'], customCss: '' },
@@ -1321,7 +1328,8 @@ export function setup(ctx: any) {
             <div class="ms-bul">
               <div class="ms-bul-subj">${esc(post.subject)}</div>
               <div class="ms-bul-date">Posted ${esc(formatStamp(post.createdAt))}</div>
-              <div style="margin-bottom:6px;">${esc(post.body)}</div>
+              ${post.photoUrl ? `<img class="ms-post-img" src="${post.photoUrl}" alt="" loading="lazy" />` : ''}
+              ${post.body ? `<div style="margin-bottom:6px;">${esc(post.body)}</div>` : ''}
               ${(post.comments || []).length
                 ? `<div style="display:flex;flex-direction:column;gap:5px;margin-top:6px;">${post.comments.map((c: any) => `
                     <div class="ms-comment">
@@ -1335,7 +1343,7 @@ export function setup(ctx: any) {
                 : ''}
             </div>
           `).join('')
-        : `<div style="color:var(--ms-muted);font-style:italic;">Post a status or vaguepost below—${esc(charName)} & your Top Friends will comment on it!</div>`;
+        : `<div style="color:var(--ms-muted);font-style:italic;">Post a status or picture below—${esc(charName)}, Top Friends & random 2006 NPCs will comment!</div>`;
 
       const editMyHtml = msPanel === 'editMy'
         ? `
@@ -1343,6 +1351,10 @@ export function setup(ctx: any) {
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <b>✏️ Edit My Profile</b>
               <button type="button" class="xp-btn" data-ms-panel="">Close</button>
+            </div>
+            <div class="cp-row">
+              <label class="xp-btn pink" style="cursor:pointer;">📷 Set Profile Pic <input type="file" id="my_pfp_upload" accept="image/*" style="display:none;" /></label>
+              ${myAvatarUrl ? `<button type="button" class="xp-btn" data-act="clearMyPfp">Reset Pic</button>` : ''}
             </div>
             <input type="text" class="ms-input" id="my_name_inp" maxlength="36" value="${esc(mp.displayName || myName)}" placeholder="Display Name" />
             <input type="text" class="ms-input" id="my_mood_inp" maxlength="32" value="${esc(mp.mood || '')}" placeholder="Current Mood" />
@@ -1352,6 +1364,10 @@ export function setup(ctx: any) {
           </div>
         ` : '';
 
+      const myPicHtml = myAvatarUrl
+        ? `<img class="ms-pic" src="${myAvatarUrl}" alt="" />`
+        : `<div class="ms-pic ms-pic-ph">★</div>`;
+
       contentHtml = `
         ${decor.marquee ? `<div class="ms-marquee">★ ${esc(decor.marquee)} ★</div>` : ''}
         <div class="ms-wrap">
@@ -1359,12 +1375,12 @@ export function setup(ctx: any) {
           <div class="cp-row">
             <button type="button" class="xp-btn pink" data-ms-panel="${msPanel === 'decor' ? '' : 'decor'}">🎨 Customize</button>
             <button type="button" class="xp-btn" data-ms-panel="${msPanel === 'friends' ? '' : 'friends'}">👥 Top Friends</button>
-            <button type="button" class="xp-btn" data-ms-panel="${msPanel === 'editMy' ? '' : 'editMy'}">✏️ Edit Info</button>
+            <button type="button" class="xp-btn" data-ms-panel="${msPanel === 'editMy' ? '' : 'editMy'}">✏️ Edit / Pic</button>
           </div>
           ${msPanel === 'decor' ? renderDecorPanel('my') : msPanel === 'friends' ? renderFriendsPanel('my') : editMyHtml}
 
           <div class="ms-hero">
-            <div class="ms-pic ms-pic-ph">★</div>
+            ${myPicHtml}
             <div class="ms-info">
               <div class="ms-name">${esc(myName)}</div>
               <div class="ms-online"><i></i> ONLINE NOW!</div>
@@ -1384,11 +1400,21 @@ export function setup(ctx: any) {
           ${mp.aboutMe ? `<div class="ms-box orange"><div class="ms-box-head"><span>About ${esc(myName)}</span></div><div class="ms-box-body">${esc(mp.aboutMe)}</div></div>` : ''}
 
           <div class="ms-box orange">
-            <div class="ms-box-head"><span>✍️ Post to My MySpace (Friends Will Comment!)</span></div>
+            <div class="ms-box-head"><span>✍️ Post to My MySpace (Char & NPCs Comment!)</span></div>
             <div class="ms-box-body">
               <input type="text" class="ms-input" id="my_post_subj" maxlength="80" placeholder="Subject (e.g. literally can't sleep rn)" ${!currentChatId ? 'disabled' : ''} />
               <textarea class="ms-textarea" id="my_post_body" maxlength="500" placeholder="What's on your mind?" ${!currentChatId ? 'disabled' : ''}></textarea>
-              <button type="button" class="xp-btn blue" data-act="userPost" ${busy || !currentChatId ? 'disabled' : ''}>${busy ? 'Posting & waiting for comments…' : '★ Post to MySpace'}</button>
+              ${draftPostPhoto
+                ? `<div class="ms-draft-pic">
+                    <img src="${draftPostPhoto}" alt="" />
+                    <input type="text" class="ms-input" id="my_post_cap" maxlength="160" placeholder="Briefly describe pic (so char/NPCs see it!)" />
+                    <button type="button" class="xp-btn" data-act="clearDraftPic">✕</button>
+                  </div>`
+                : ''}
+              <div class="cp-row">
+                <label class="xp-btn" style="cursor:pointer;">📷 Add Pic <input type="file" id="my_post_pic" accept="image/*" style="display:none;" ${!currentChatId ? 'disabled' : ''} /></label>
+                <button type="button" class="xp-btn blue" style="flex:1;" data-act="userPost" ${busy || !currentChatId ? 'disabled' : ''}>${busy ? 'Posting & waiting for comments…' : '★ Post to MySpace'}</button>
+              </div>
               ${postsHtml}
             </div>
           </div>
@@ -1538,8 +1564,8 @@ export function setup(ctx: any) {
     return `
       <div class="wa-wrap${audio.playing ? ' playing' : ''}">
         <div class="wa-lcd">
-          <div style="font-size:10px;opacity:0.75;">WINAMP 5.2 · ${cur.url ? 'CUSTOM AUDIO' : 'SYNTH ENGINE'} · REAL AUDIO</div>
-          <div style="font-size:12.5px;font-weight:800;color:#fff;">♪ ${esc(cur.title)} — ${esc(cur.artist)}</div>
+          <div style="font-size:10px;opacity:0.75;">WINAMP 5.2 · ${cur?.url ? 'CUSTOM AUDIO' : 'SYNTH ENGINE'} · REAL AUDIO</div>
+          <div style="font-size:12.5px;font-weight:800;color:#fff;">♪ ${cur ? `${esc(cur.title)} — ${esc(cur.artist)}` : 'Playlist empty — upload an MP3!'}</div>
           <div class="wa-eq">${Array.from({ length: 14 }, (_, i) => `<i style="animation-delay:${(i * 0.08).toFixed(2)}s"></i>`).join('')}</div>
           <div class="wa-vol">
             <span>🔊 Vol</span>
@@ -1547,25 +1573,29 @@ export function setup(ctx: any) {
             <span>${Math.round(audio.volume * 100)}%</span>
           </div>
           <div class="cp-row">
-            <button type="button" class="xp-btn" data-wa="prev">⏮</button>
-            <button type="button" class="xp-btn blue" data-wa="toggle">${audio.playing ? '⏸ Pause' : '▶ Play'}</button>
-            <button type="button" class="xp-btn" data-wa="next">⏭</button>
-            <button type="button" class="xp-btn pink" data-wa-pin="my" ${!currentChatId ? 'disabled' : ''}>Set My Song</button>
-            <button type="button" class="xp-btn" data-wa-pin="bot" ${!currentChatId ? 'disabled' : ''}>Set Bot Song</button>
+            <button type="button" class="xp-btn" data-wa="prev" ${!tracks.length ? 'disabled' : ''}>⏮</button>
+            <button type="button" class="xp-btn blue" data-wa="toggle" ${!tracks.length ? 'disabled' : ''}>${audio.playing ? '⏸ Pause' : '▶ Play'}</button>
+            <button type="button" class="xp-btn" data-wa="next" ${!tracks.length ? 'disabled' : ''}>⏭</button>
+            <button type="button" class="xp-btn pink" data-wa-pin="my" ${!currentChatId || !cur ? 'disabled' : ''}>Set My Song</button>
+            <button type="button" class="xp-btn" data-wa-pin="bot" ${!currentChatId || !cur ? 'disabled' : ''}>Set Bot Song</button>
           </div>
           <div class="cp-row" style="margin-top:4px;">
             <label class="xp-btn" style="cursor:pointer;">
               📁 Upload MP3 / Audio
               <input type="file" id="wa_file" accept="audio/*" style="display:none;" />
             </label>
+            ${tracks.length < DEFAULT_TRACKS.length ? `<button type="button" class="xp-btn" data-wa="reset">↺ Restore Defaults</button>` : ''}
           </div>
         </div>
         <div class="wa-list">
           ${tracks.map((t, i) => `
-            <button type="button" class="wa-track${i === winampIdx ? ' on' : ''}" data-wa-idx="${i}">
-              <span>${i + 1}. ${esc(t.artist)} - ${esc(t.title)}</span>
-              <span>${t.url ? 'MP3' : t.len}</span>
-            </button>
+            <div class="wa-track-row">
+              <button type="button" class="wa-track${i === winampIdx ? ' on' : ''}" data-wa-idx="${i}">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${i + 1}. ${esc(t.artist)} - ${esc(t.title)}</span>
+                <span style="flex:none;">${t.url ? 'MP3' : t.len}</span>
+              </button>
+              <button type="button" class="wa-del" data-wa-del="${i}" title="Delete song">×</button>
+            </div>
           `).join('')}
         </div>
       </div>
@@ -1935,35 +1965,35 @@ export function setup(ctx: any) {
     const addRandFrBtn = target?.closest?.('[data-add-rand-fr]') as HTMLElement | null;
     if (addRandFrBtn) {
       const tgt = addRandFrBtn.dataset.addRandFr as 'bot' | 'my' | 'group';
-      const existing = new Set(getActiveFriends(tgt).map((f: any) => f.name.toLowerCase()));
-      const candidates = RANDOM_FRIEND_POOL.filter((r) => !existing.has(r.name.toLowerCase()));
-      const pick = (candidates.length ? candidates : RANDOM_FRIEND_POOL)[Math.floor(Math.random() * (candidates.length || RANDOM_FRIEND_POOL.length))];
-      await saveFriends(tgt, [...getActiveFriends(tgt), { id: `rfr_${Date.now()}`, name: pick.name, emoji: pick.emoji }]);
-      return;
-    }
-
-    const addLibFrBtn = target?.closest?.('[data-add-lib-fr]') as HTMLElement | null;
-    if (addLibFrBtn) {
-      const tgt = addLibFrBtn.dataset.target as 'bot' | 'my' | 'group';
-      const cid = addLibFrBtn.dataset.addLibFr!;
-      const found = (info?.libraryChars || []).find((c: any) => String(c.id) === cid);
-      if (!found) return;
-      const cur = getActiveFriends(tgt);
-      if (cur.some((f: any) => String(f.id) === cid)) return;
-      await saveFriends(tgt, [...cur, found]);
+    const waDelBtn = target?.closest?.('[data-wa-del]') as HTMLElement | null;
+    if (waDelBtn) {
+      const idx = Number(waDelBtn.dataset.waDel);
+      if (Number.isInteger(idx) && idx >= 0 && idx < tracks.length) {
+        const removed = tracks[idx];
+        if (removed?.url && removed.url.startsWith('blob:')) {
+          try { URL.revokeObjectURL(removed.url); } catch {}
+        }
+        if (idx === winampIdx && audio.playing) audio.stop();
+        tracks.splice(idx, 1);
+        winampIdx = tracks.length ? Math.min(winampIdx, tracks.length - 1) : 0;
+        renderWindow(true);
+      }
       return;
     }
 
     const waBtn = target?.closest?.('[data-wa]') as HTMLElement | null;
     if (waBtn) {
       const a = waBtn.dataset.wa;
-      if (a === 'prev') {
+      if (a === 'reset') {
+        tracks = [...DEFAULT_TRACKS];
+        winampIdx = 0;
+      } else if (a === 'prev' && tracks.length) {
         winampIdx = (winampIdx - 1 + tracks.length) % tracks.length;
         audio.play(tracks[winampIdx]);
-      } else if (a === 'next') {
+      } else if (a === 'next' && tracks.length) {
         winampIdx = (winampIdx + 1) % tracks.length;
         audio.play(tracks[winampIdx]);
-      } else if (a === 'toggle') {
+      } else if (a === 'toggle' && tracks.length) {
         if (audio.playing) audio.stop();
         else audio.play(tracks[winampIdx]);
       }
@@ -2023,19 +2053,19 @@ export function setup(ctx: any) {
     else if (act === 'togglePill') {
       pillHidden = !pillHidden;
       pill.hidden = pillHidden;
-      try { localStorage.setItem(HIDE_KEY, pillHidden ? '1' : '0'); } catch {}
-      if (!pillHidden) placePill();
-      renderWindow(true);
-    } else if (act === 'toggleToast') {
-      settings.imToastEnabled = !settings.imToastEnabled;
-      renderWindow(true);
-      await rpc('rpc06_save_settings', { settings: { imToastEnabled: settings.imToastEnabled } }).catch(() => {});
-    } else if (act === 'clearWp') {
+    else if (act === 'clearWp') {
       customWallpaperUrl = '';
       settings.wallpaper = 'bliss';
       try { localStorage.removeItem(WP_IMG_KEY); } catch {}
       renderWindow(true);
       await rpc('rpc06_save_settings', { settings: { wallpaper: 'bliss' } }).catch(() => {});
+    } else if (act === 'clearMyPfp') {
+      myAvatarUrl = '';
+      try { localStorage.removeItem(MY_AVATAR_KEY); } catch {}
+      renderWindow(true);
+    } else if (act === 'clearDraftPic') {
+      draftPostPhoto = '';
+      renderWindow(true);
     } else if (act === 'shake8') {
       triggerNudgeShake();
       eightBallText = EIGHT_BALL_ANSWERS[Math.floor(Math.random() * EIGHT_BALL_ANSWERS.length)];
@@ -2084,11 +2114,19 @@ export function setup(ctx: any) {
     } else if (act === 'userPost' && currentChatId && !busy) {
       const subject = (winBodyEl.querySelector('#my_post_subj') as HTMLInputElement | null)?.value?.trim() || '';
       const body = (winBodyEl.querySelector('#my_post_body') as HTMLTextAreaElement | null)?.value?.trim() || '';
-      if (!body) return;
+      const photoCaption = (winBodyEl.querySelector('#my_post_cap') as HTMLInputElement | null)?.value?.trim() || '';
+      if (!body && !draftPostPhoto) return;
       busy = true; errText = ''; renderWindow(true);
       try {
-        const res = await rpc('rpc06_user_post', { chatId: currentChatId, subject, body }, 0);
+        const res = await rpc('rpc06_user_post', {
+          chatId: currentChatId,
+          subject,
+          body,
+          photoUrl: draftPostPhoto,
+          photoCaption,
+        }, 0);
         if (res?.data) data = res.data;
+        draftPostPhoto = '';
       } catch (err: any) { errText = err?.message || String(err); }
       finally { busy = false; renderWindow(true); }
     } else if (act === 'sendGroup' && currentChatId && !busy) {
@@ -2149,11 +2187,26 @@ export function setup(ctx: any) {
       const file = (target as HTMLInputElement).files?.[0];
       if (!file) return;
       try {
-        customWallpaperUrl = await compressImage(file, 960);
+        customWallpaperUrl = await compressImage(file, 720, 0.74);
         try { localStorage.setItem(WP_IMG_KEY, customWallpaperUrl); } catch {}
         settings.wallpaper = 'custom';
         renderWindow(true);
         void rpc('rpc06_save_settings', { settings: { wallpaper: 'custom' } }).catch(() => {});
+      } catch (err: any) { errText = err?.message || String(err); renderWindow(true); }
+    } else if (target?.id === 'my_pfp_upload') {
+      const file = (target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      try {
+        myAvatarUrl = await compressImage(file, 320, 0.78);
+        try { localStorage.setItem(MY_AVATAR_KEY, myAvatarUrl); } catch {}
+        renderWindow(true);
+      } catch (err: any) { errText = err?.message || String(err); renderWindow(true); }
+    } else if (target?.id === 'my_post_pic') {
+      const file = (target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      try {
+        draftPostPhoto = await compressImage(file, 440, 0.72);
+        renderWindow(true);
       } catch (err: any) { errText = err?.message || String(err); renderWindow(true); }
     } else if (target?.id === 'ms_bg_upload' && currentChatId) {
       const inp = target as HTMLInputElement;
@@ -2161,7 +2214,7 @@ export function setup(ctx: any) {
       if (!file) return;
       const tgt = inp.dataset.target === 'my' ? 'my' : 'bot';
       try {
-        const dataUrl = await compressImage(file, 840);
+        const dataUrl = await compressImage(file, 680, 0.72);
         try { localStorage.setItem(msBgKey(currentChatId, tgt), dataUrl); } catch {}
         renderWindow(true);
       } catch (err: any) { errText = err?.message || String(err); renderWindow(true); }
@@ -2237,4 +2290,4 @@ export function setup(ctx: any) {
     overlay.remove();
     styleEl.remove();
   };
-  }
+}
