@@ -645,19 +645,43 @@ function extractChatImBlocks(
     // Strip optional leading timestamp like `[5:41 PM]` or `(17:42)`
     const noTs = line.replace(/^(?:\[[^\]]{1,16}\]|\([^)]{1,16}\))\s*/, '');
 
-    // Bolded handle: `**taiga_k:** text`, `**taiga_k**: text`, or `**taiga_k** (5:41 PM): text`
-    let m = noTs.match(/^(?:\*\*|__)([A-Za-z0-9_.\- ]{2,28})(?::\s*(?:\*\*|__)|(?:\*\*|__)\s*(?:\([^)]{1,16}\)\s*)?:)\s*(.+)$/);
-    // Unbolded handle with `_`, `.`, or digit (e.g. `taiga_k: text`, `T_Kagami10: text`)
-    if (!m) {
-      m = noTs.match(/^([A-Za-z0-9_.-]{2,26})(?:\s*\([^)]{1,16}\))?:\s+(.+)$/);
-      if (m && !/[_.\d]/.test(m[1])) m = null;
+    let handle = '';
+    let rawMsg = '';
+
+    // Case A: Bolded handle with optional timestamp inside or outside the bold markers
+    // e.g. `**T_Kagami10 [19:41]:** yo`, `**T_Kagami10** [19:41]: yo`, `**taiga_k:** "yo"`
+    const boldMatch = noTs.match(/^(?:\*\*|__)([^*\n]+?)(?:\*\*|__)\s*(.*)$/);
+    if (boldMatch) {
+      const boldPart = boldMatch[1].trim();
+      const rest = boldMatch[2].trim();
+      if (boldPart.endsWith(':') && rest) {
+        handle = boldPart.slice(0, -1).replace(/\s*(?:\[[^\]]{1,16}\]|\([^)]{1,16}\))\s*$/, '').trim();
+        rawMsg = rest;
+      } else {
+        const restMatch = rest.match(/^(?:(?:\[[^\]]{1,16}\]|\([^)]{1,16}\))\s*)?:\s*(.+)$/);
+        if (restMatch) {
+          handle = boldPart.replace(/\s*(?:\[[^\]]{1,16}\]|\([^)]{1,16}\))\s*$/, '').trim();
+          rawMsg = restMatch[1].trim();
+        }
+      }
+      if (!/^[A-Za-z0-9_.\- ]{2,30}$/.test(handle)) {
+        handle = '';
+        rawMsg = '';
+      }
     }
-    if (!m) continue;
 
-    const handle = m[1].trim();
-    if (!handle || NON_HANDLE.test(handle)) continue;
+    // Case B: Unbolded screenname with timestamp or `_`/`.`/digit (e.g. `T_Kagami10 [19:41]: yo`, `taiga_k: yo`)
+    if (!handle) {
+      const plainMatch = noTs.match(/^([A-Za-z0-9_.-]{2,26})(?:\s*(\[[^\]]{1,16}\]|\([^)]{1,16}\)))?:\s+(.+)$/);
+      if (plainMatch && (plainMatch[2] || /[_.\d]/.test(plainMatch[1]))) {
+        handle = plainMatch[1].trim();
+        rawMsg = plainMatch[3].trim();
+      }
+    }
 
-    let msgText = m[2]
+    if (!handle || !rawMsg || NON_HANDLE.test(handle)) continue;
+
+    let msgText = rawMsg
       .replace(/(\*\*|__|\*|(?<!\w)_|_(?!\w))/g, '')
       .trim();
 
