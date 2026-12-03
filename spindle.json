@@ -1,11 +1,11 @@
 {
-"version": "2.0.0",
+"version": "2.1.0",
 "name": "LumiOS '06",
 "identifier": "lumios_06",
 "author": "decayintime",
 "github": "https://github.com/decayintime/RetroPC06-Lumiverse",
 "homepage": "https://github.com/decayintime/RetroPC06-Lumiverse",
-"description": "2006 nostalgia desktop PC in your Chat Composer: customizable MySpace '06 (your profile + bot's profile, decor themes, blinkies, Top Friends, posts with AI comments, Group Chat), AIM/MSN Messenger + Nudge, Winamp '06, Magic 8-Ball, Notepad, and custom wallpapers.",
+"description": "2006 nostalgia desktop PC in your Chat Composer: deeply customizable MySpace '06 (10 themes, custom colors/fonts/borders/sparkles/CSS), multi-character Group Chat, real playable Winamp '06 & profile music, AIM/MSN Messenger with in-chat notifications & 2-way chat sync, and custom wallpapers.",
 "permissions": [
 "characters",
 "chats",
