@@ -1,11 +1,12 @@
 /**
- * LumiOS '06 (v2.2.0) — Lumiverse Spindle Backend
+ * LumiOS '06 (v2.2.2) — Lumiverse Spindle Backend
  *
- * - Photo posts on My Profile with comments from {{char}}, Top Friends, & random 2006 NPCs
- * - Cute 2006 retro HTML IM bubbles when 2-Way Chat Sync mirrors texts into main chat
- * - Multi-character MySpace Group Chat using each Lumiverse character's real personality
- * - 10 MySpace themes + deep customizer for both My Profile and Bot's Page
- * - Lightweight & operator-scoped safe (`userId` + `frontendSessionId`)
+ * - Strict MySpace/AIM/MSN message parser (reads exact blockquote & From/Date/Sent/Subject blocks;
+ *   never pulls normal RP narration or status trackers into Inbox/Messenger)
+ * - Higher-res photo limit for crisp MySpace post pictures
+ * - Photo posts with comments from {{char}}, Top Friends, & random 2006 NPCs
+ * - Multi-character MySpace Group Chat & cute 2006 retro HTML IM bubbles in main chat
+ * - Operator-scoped safe (`userId` + `frontendSessionId`)
  */
 
 declare const spindle: any;
@@ -79,6 +80,7 @@ interface GroupMessage {
 interface ImMessage {
   id: string;
   sender: string;
+  subject?: string;
   isUser: boolean;
   text: string;
   isNudge?: boolean;
@@ -475,96 +477,182 @@ function formatCuteImHtml(sender: string, text: string, isUser: boolean, isNudge
 }
 
 /**
- * Extract MySpace / AIM / MSN message blocks from a main-chat RP reply.
- * Handles structured `From: ... / Sent: ... / Subject: ...` blocks (even multiple per reply)
- * as well as `[AIM]`, `[MSN]`, `[MySpace]` or plain synced chat texts.
+ * Parse a clean header+body block (From / Date / Sent / Time / To / Subject).
+ */
+function parseMailHeaders(
+  blockText: string,
+  defaultSender: string,
+): { sender: string; subject?: string; text: string } | null {
+  const lines = blockText
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((l) => l.replace(/(\*\*|__|\*|_)/g, '').trim());
+
+  let sender = '';
+  let subject = '';
+  let bodyStartIdx = -1;
+  let foundHeader = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line) {
+      if (foundHeader && bodyStartIdx < 0) bodyStartIdx = i + 1;
+      continue;
+    }
+    const mFrom = line.match(/^From:\s*(.+)$/i);
+    if (mFrom) {
+      sender = mFrom[1].replace(/\s*\(Online Now!?\)/i, '').trim().slice(0, 40);
+      foundHeader = true;
+      continue;
+    }
+    const mSubj = line.match(/^Subject:\s*(.+)$/i);
+    if (mSubj) {
+      subject = mSubj[1].trim().slice(0, 90);
+      foundHeader = true;
+      continue;
+    }
+    if (/^(?:Date|Sent|Time|To|Re|Status):\s*.+$/i.test(line)) {
+      foundHeader = true;
+      continue;
+    }
+    if (foundHeader) {
+      bodyStartIdx = i;
+      break;
+    }
+    // First non-empty line wasn't a mail header -> not a mail block
+    return null;
+  }
+
+  if (!foundHeader || bodyStartIdx < 0) return null;
+
+  const body = lines
+    .slice(bodyStartIdx)
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 800);
+
+  if (!body) return null;
+  return {
+    sender: sender || defaultSender,
+    ...(subject ? { subject } : {}),
+    text: body,
+  };
+}
+
+/**
+ * STRICT MySpace / AIM / MSN extractor.
+ * Only pulls actual formatted mail/IM cards from chat—NEVER general RP narration
+ * or `{17:42 | ...}` status trackers.
  */
 function extractChatImBlocks(
   rawContent: string,
   defaultSender: string,
-  hasActiveImThread: boolean,
-): Array<{ sender: string; text: string }> {
-  // Preserve line breaks while stripping <think> blocks and HTML tags
-  let text = String(rawContent || '')
+): Array<{ sender: string; subject?: string; text: string }> {
+  const cleaned = String(rawContent || '')
     .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '')
     .replace(/<(?:reasoning|analysis|status|tracker|hud)\b[^>]*>[\s\S]*?<\/(?:reasoning|analysis|status|tracker|hud)\s*>/gi, '')
+    .replace(/\r/g, '');
+
+  const results: Array<{ sender: string; subject?: string; text: string }> = [];
+
+  // 1. Check HTML <blockquote>...</blockquote> blocks first
+  const htmlQuotes = [...cleaned.matchAll(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi)];
+  for (const m of htmlQuotes) {
+    const inner = m[1]
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(?:p|div|li)>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+      .trim();
+    const parsed = parseMailHeaders(inner, defaultSender);
+    if (parsed) results.push(parsed);
+  }
+  if (results.length > 0) return results;
+
+  // 2. Check Markdown `> ...` blockquote groups (exact card boundaries, zero narration leak!)
+  const rawLines = cleaned.replace(/<[^>]+>/g, '').split('\n');
+  const quoteGroups: string[] = [];
+  let curGroup: string[] = [];
+
+  for (const line of rawLines) {
+    if (/^[ \t]*>/.test(line)) {
+      curGroup.push(line.replace(/^[ \t]*>+[ \t]?/, ''));
+    } else if (curGroup.length > 0) {
+      quoteGroups.push(curGroup.join('\n'));
+      curGroup = [];
+    }
+  }
+  if (curGroup.length > 0) quoteGroups.push(curGroup.join('\n'));
+
+  for (const grp of quoteGroups) {
+    const parsed = parseMailHeaders(grp, defaultSender);
+    if (parsed) results.push(parsed);
+  }
+  if (results.length > 0) return results;
+
+  // 3. Check standalone (non-quoted) `From: ... (Date|Sent|Time|To|Subject): ...` blocks
+  const plain = cleaned
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(?:p|div|blockquote)>/gi, '\n')
+    .replace(/<\/(?:p|div)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
-    .replace(/\r/g, '')
-    .trim();
+    .replace(/(\*\*|__|\*|_)/g, '');
 
-  if (!text) return [];
-
-  // 1. Check for one or more MySpace-style "From: ... Subject: ..." blocks
-  const fromRe = /(?:^|\n)\s*[*_>]*\s*From:\s*([^\n*]+)[*_]*\s*\n(?:[*_>\s]*Sent:\s*[^\n]+\n)?(?:[*_>\s]*Subject:\s*([^\n*]+)[*_]*\s*\n)?/gi;
-  const matches = [...text.matchAll(fromRe)];
-  if (matches.length > 0) {
-    const blocks: Array<{ sender: string; text: string }> = [];
-    for (let i = 0; i < matches.length; i++) {
-      const m = matches[i];
-      const start = (m.index ?? 0) + m[0].length;
-      const end = i + 1 < matches.length ? (matches[i + 1].index ?? text.length) : text.length;
-      const sender = String(m[1] || defaultSender).replace(/[*_]/g, '').trim().slice(0, 36) || defaultSender;
-      const subject = String(m[2] || '').replace(/[*_]/g, '').trim();
-
-      // Trim trailing out-of-message narration paragraphs (e.g. "A second, shorter message pings...")
-      let body = text.slice(start, end).trim();
-      const paras = body
-        .split(/\n{2,}/)
-        .map((p) => p.replace(/^>\s*/gm, '').replace(/[*_]/g, '').trim())
-        .filter(Boolean);
-      const kept = paras.filter((p, idx) => {
-        if (idx === 0) return true;
-        return !/^(?:a second|another|moments later|seconds later|the screen|his message|her message|the inbox)/i.test(p);
-      });
-      body = (kept.length ? kept : paras).join('\n\n').slice(0, 420);
-      if (body) {
-        blocks.push({
-          sender,
-          text: subject ? `[${subject}] ${body}` : body,
+  const headerStartRe = /(?:^|\n)[ \t]*From:[ \t]*[^\n]+\n(?:[ \t]*(?:Date|Sent|Time|To|Subject):[ \t]*[^\n]+\n?)+/gi;
+  const headerMatches = [...plain.matchAll(headerStartRe)];
+  if (headerMatches.length > 0) {
+    for (let i = 0; i < headerMatches.length; i++) {
+      const m = headerMatches[i];
+      const start = m.index ?? 0;
+      const nextStart = i + 1 < headerMatches.length ? (headerMatches[i + 1].index ?? plain.length) : plain.length;
+      const chunk = plain.slice(start, nextStart).trim();
+      const parsed = parseMailHeaders(chunk, defaultSender);
+      if (parsed) {
+        // Trim trailing third-person narration paragraphs
+        const paras = parsed.text.split(/\n{2,}/);
+        const kept = paras.filter((p, idx) => {
+          if (idx === 0) return true;
+          return !/^(?:down in the|a second|another|moments later|seconds later|outside the|the screen|the inbox|a small pop|he |she |they )/i.test(p.trim());
         });
+        results.push({ ...parsed, text: (kept.length ? kept : [paras[0]]).join('\n\n') });
       }
     }
-    if (blocks.length > 0) return blocks;
+    if (results.length > 0) return results;
   }
 
-  // 2. Fallback: explicit AIM / MSN / MySpace / Inbox / Text cues, or active IM thread
-  const flat = text.replace(/\s+/g, ' ').trim();
-  const hasCue =
-    /^\[?(?:aim|msn|im|myspace|text|msg|dm)/i.test(flat) ||
-    /\b(?:myspace|aim|msn|inbox|instant message|bulletin|sent you a message|message pings)\b/i.test(flat) ||
-    hasActiveImThread;
+  // 4. Explicit tagged IM lines only: `[AIM] ...`, `[MSN] ...`, `[MySpace] ...`, `[IM] ...`, `[Text] ...`
+  const trimmed = plain.trim();
+  const tagMatch = trimmed.match(/^\[(?:AIM|MSN|IM|MySpace|Text|DM)\s*\]\s*:?\s*([\s\S]+)$/i);
+  if (tagMatch && tagMatch[1].trim()) {
+    return [{ sender: defaultSender, text: tagMatch[1].trim().slice(0, 450) }];
+  }
 
-  if (!hasCue) return [];
-  const stripped = flat.replace(/^\[?(?:aim|msn|im|myspace|text|msg|dm)[^\]]*\]?:?\s*/i, '').trim() || flat;
-  return [{ sender: defaultSender, text: stripped.slice(0, 360) }];
+  // Otherwise it's normal RP narration—do NOT pull it into Inbox/Messenger!
+  return [];
 }
 
 function mergeSyncedMainChatMessages(
   data: ChatPCData,
   ctxInfo: any,
-  forceScan = false,
+  rebuildSynced = false,
 ): { changed: boolean; newestBotIm: ImMessage | null } {
-  if ((!data.chatSyncEnabled && !forceScan) || !Array.isArray(ctxInfo.validMessages) || !ctxInfo.validMessages.length) {
+  if (!Array.isArray(ctxInfo.validMessages) || !ctxInfo.validMessages.length) {
     return { changed: false, newestBotIm: null };
+  }
+
+  let changed = false;
+
+  // Clean out old mis-parsed `fromChat` entries when pulling fresh or if old tracker junk exists
+  const hadJunk = data.im.some((m) => m.fromChat && (/^\{.*\|.*\}$/m.test(m.text) || m.text.startsWith('{')));
+  if (rebuildSynced || hadJunk) {
+    const beforeLen = data.im.length;
+    data.im = data.im.filter((m) => !m.fromChat);
+    if (data.im.length !== beforeLen) changed = true;
   }
 
   const msgs = ctxInfo.validMessages;
   const existingIds = new Set(data.im.map((m) => m.id));
-  let startIdx = 0;
-
-  if (!forceScan && data.lastSyncedChatMsgId) {
-    const found = msgs.findIndex((m: any) => String(m.id) === data.lastSyncedChatMsgId);
-    if (found >= 0) startIdx = found + 1;
-    else startIdx = Math.max(0, msgs.length - 6);
-  } else {
-    startIdx = Math.max(0, msgs.length - 6);
-  }
-
-  let changed = false;
+  const startIdx = Math.max(0, msgs.length - 12);
   let newestBotIm: ImMessage | null = null;
-  const hasActiveImThread = data.im.some((x) => !x.fromChat);
 
   for (let i = startIdx; i < msgs.length; i++) {
     const m = msgs[i];
@@ -578,7 +666,7 @@ function mergeSyncedMainChatMessages(
 
     const isUser = String(m.role || '').toLowerCase() === 'user';
     const defaultSender = isUser ? (data.myProfile.displayName || ctxInfo.userName) : (m.name || ctxInfo.characterName);
-    const blocks = extractChatImBlocks(raw, defaultSender, hasActiveImThread);
+    const blocks = extractChatImBlocks(raw, defaultSender);
 
     blocks.forEach((blk, idx) => {
       const syncId = `chat_sync_${mid}_${idx}`;
@@ -586,6 +674,7 @@ function mergeSyncedMainChatMessages(
       const imItem: ImMessage = {
         id: syncId,
         sender: blk.sender,
+        ...(blk.subject ? { subject: blk.subject } : {}),
         isUser,
         text: blk.text,
         fromChat: true,
@@ -763,7 +852,7 @@ async function createUserPost(
   const cleanSubj = String(subject || '').trim().slice(0, 80) || (photoUrl ? 'new pic ★' : 'new post ★');
   const cleanCaption = String(photoCaption || '').trim().slice(0, 180);
   const safePhoto =
-    typeof photoUrl === 'string' && photoUrl.startsWith('data:image/') && photoUrl.length <= 120_000
+    typeof photoUrl === 'string' && photoUrl.startsWith('data:image/') && photoUrl.length <= 650_000
       ? photoUrl
       : '';
   if (!cleanBody && !safePhoto) throw new Error('Write something or attach a picture to post!');
@@ -1100,7 +1189,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         }
         const info = await getChatContext(chatId, userId);
         const data = await readChatData(chatId, info.characterName, info.userName, userId);
-        const merged = mergeSyncedMainChatMessages(data, info);
+        const merged = mergeSyncedMainChatMessages(data, info, false);
         if (merged.changed) await writeChatData(chatId, data, userId);
 
         ok({
@@ -1129,8 +1218,6 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
           readSettings(userId),
         ]);
         const data = await readChatData(chatId, info.characterName, info.userName, userId);
-        if (!data.chatSyncEnabled) { ok({ toast: null }); break; }
-
         const merged = mergeSyncedMainChatMessages(data, info, false);
         if (merged.changed) await writeChatData(chatId, data, userId);
 
