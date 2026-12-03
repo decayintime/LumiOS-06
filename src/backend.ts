@@ -627,6 +627,56 @@ function extractChatImBlocks(
     return [{ sender: defaultSender, text: tagMatch[1].trim().slice(0, 450) }];
   }
 
+  // 5. Inline AIM / MSN / MySpace Messenger lines:
+  //    `**taiga_k:** "coach kept us..."`, `**Taiga_K:** yo u alive?`, or `taiga_k: ...`
+  const NON_HANDLE = /^(?:chapter|part|act|scene|location|status|mood|time|date|sent|from|to|subject|re|weather|outfit|clothes|clothing|inventory|note|notes|ooc|system|summary|recap|setting|warning|author|title|ps|p\.s\.|away|status\s*message|thought|thoughts|action)$/i;
+
+  const forInline = cleaned
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li)>/gi, '\n')
+    .replace(/<(?:b|strong)\b[^>]*>([\s\S]*?)<\/(?:b|strong)>/gi, '**$1**')
+    .replace(/<[^>]+>/g, '');
+
+  const inlineResults: Array<{ sender: string; text: string }> = [];
+  for (const rawLine of forInline.split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    // Strip optional leading timestamp like `[5:41 PM]` or `(17:42)`
+    const noTs = line.replace(/^(?:\[[^\]]{1,16}\]|\([^)]{1,16}\))\s*/, '');
+
+    // Bolded handle: `**taiga_k:** text`, `**taiga_k**: text`, or `**taiga_k** (5:41 PM): text`
+    let m = noTs.match(/^(?:\*\*|__)([A-Za-z0-9_.\- ]{2,28})(?::\s*(?:\*\*|__)|(?:\*\*|__)\s*(?:\([^)]{1,16}\)\s*)?:)\s*(.+)$/);
+    // Unbolded handle with `_`, `.`, or digit (e.g. `taiga_k: text`, `T_Kagami10: text`)
+    if (!m) {
+      m = noTs.match(/^([A-Za-z0-9_.-]{2,26})(?:\s*\([^)]{1,16}\))?:\s+(.+)$/);
+      if (m && !/[_.\d]/.test(m[1])) m = null;
+    }
+    if (!m) continue;
+
+    const handle = m[1].trim();
+    if (!handle || NON_HANDLE.test(handle)) continue;
+
+    let msgText = m[2]
+      .replace(/(\*\*|__|\*|(?<!\w)_|_(?!\w))/g, '')
+      .trim();
+
+    if (
+      (msgText.startsWith('"') && msgText.endsWith('"')) ||
+      (msgText.startsWith('“') && msgText.endsWith('”')) ||
+      (msgText.startsWith('「') && msgText.endsWith('」')) ||
+      (msgText.startsWith('『') && msgText.endsWith('』'))
+    ) {
+      msgText = msgText.slice(1, -1).trim();
+    }
+
+    if (msgText) {
+      inlineResults.push({ sender: handle.slice(0, 40), text: msgText.slice(0, 600) });
+    }
+  }
+
+  if (inlineResults.length > 0) return inlineResults;
+
   return [];
 }
 
