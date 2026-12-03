@@ -67,7 +67,7 @@
 1. Open **Settings → Extensions** in Lumiverse.
 2. Click **Install from URL** and paste:
    ```text
-   https://github.com/decayintime/RetroPC06-Lumiverse
+   https://github.com/decayintime/LumiOS-06.git
    ```
 3. Approve the permissions (`characters`, `chats`, `chat_mutation`, `generation`, `images`, `interceptor`).
 4. Tap the **Monitor** icon in your **Chat Composer**, pick your **Connection Profile** in **Control Panel**, and launch **MySpace '06**!
