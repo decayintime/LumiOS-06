@@ -1,26 +1,22 @@
 /**
- * LumiOS '06 (v2.1.0) — Lumiverse Spindle Frontend
+ * LumiOS '06 (v2.2.0) — Lightweight Lumiverse Spindle Frontend
  *
- * - Silky-smooth zero-jank window & tab transitions (keeps window frame mounted & preserves scroll!)
- * - 10 rich MySpace themes + Deep Profile Customizer (Accent Color, Card Color, Font, Border Style,
- *   Glitter Sparkles, Custom Background Image, Marquee, Blinkies, and Custom CSS!)
- * - Multi-Character MySpace Group Chat: add ANY character from your Lumiverse library into the room
- * - Real Playable Music: Built-in Web Audio 2006 retro synth loops + upload your own MP3/M4A/WAV or audio URL!
- * - 2006 MSN/AIM In-Chat Notification Toast + Two-Way Chat Sync (reply from Messenger OR straight from Lumiverse chat!)
+ * - Lightweight mobile performance (zero backdrop-filter blur, lazy load on open, tight image compression)
+ * - Delete any song in Winamp '06 (plus Restore Defaults & clean blob URL disposal)
+ * - Upload your own Profile Picture on ★ My Profile
+ * - Post with pictures on ★ My Profile — {{char}}, Top Friends & random 2006 NPCs comment!
+ * - 10 MySpace themes + Deep Customizer + Multi-Char Group Chat + 2-Way Cute HTML Chat Sync
  */
 
 const MONITOR_ICON_SVG =
   '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
-  '<rect x="2" y="3" width="20" height="14" rx="2"/>' +
-  '<line x1="8" y1="21" x2="16" y2="21"/>' +
-  '<line x1="12" y1="17" x2="12" y2="21"/>' +
+  '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>' +
   '</svg>';
 
 const PILL_PC_SVG =
   '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block">' +
   '<rect x="2.5" y="3.5" width="19" height="13" rx="2" fill="rgba(147,197,253,0.22)"/>' +
-  '<line x1="8" y1="20.5" x2="16" y2="20.5"/>' +
-  '<line x1="12" y1="16.5" x2="12" y2="20.5"/>' +
+  '<line x1="8" y1="20.5" x2="16" y2="20.5"/><line x1="12" y1="16.5" x2="12" y2="20.5"/>' +
   '<circle cx="17.5" cy="13.5" r="0.9" fill="#86efac" stroke="none"/>' +
   '</svg>';
 
@@ -75,7 +71,7 @@ interface TrackItem {
   artist: string;
   len: string;
   url?: string;
-  notes?: number[]; // MIDI frequencies for built-in nostalgic synth loop
+  notes?: number[];
   tempo?: number;
 }
 
@@ -84,7 +80,6 @@ const DEFAULT_TRACKS: TrackItem[] = [
   { title: 'Mr. Brightside', artist: 'The Killers', len: '3:42', notes: [277.18, 369.99, 440, 369.99, 329.63, 369.99, 440, 369.99], tempo: 240 },
   { title: 'Misery Business', artist: 'Paramore', len: '3:31', notes: [349.23, 415.3, 466.16, 415.3, 349.23, 311.13, 349.23, 415.3], tempo: 210 },
   { title: 'Numb (Synth Mix)', artist: 'Linkin Park', len: '3:07', notes: [277.18, 329.63, 277.18, 440, 415.3, 329.63, 277.18, 246.94], tempo: 380 },
-  { title: 'Bring Me to Life', artist: 'Evanescence', len: '3:57', notes: [329.63, 392, 329.63, 493.88, 440, 392, 369.99, 329.63], tempo: 340 },
   { title: 'Decode (Lo-Fi)', artist: 'Paramore', len: '4:21', notes: [293.66, 349.23, 440, 392, 349.23, 329.63, 293.66, 261.63], tempo: 420 },
   { title: 'Midnight AIM Loop', artist: 'LumiOS Synth', len: '∞', notes: [261.63, 329.63, 392, 493.88, 392, 329.63, 293.66, 349.23], tempo: 520 },
 ];
@@ -114,23 +109,15 @@ const RANDOM_FRIEND_POOL = [
 ];
 
 /**
- * Lightweight Real Audio Engine:
- * - Plays uploaded MP3/M4A/WAV or direct audio URLs via HTMLAudioElement
- * - Falls back to a pleasant, nostalgic Web Audio API lo-fi synth loop for built-in tracks
- * - Also plays a soft 2006 MSN-style chime on incoming IM notifications
+ * Lightweight lazy-initialized Audio Engine (only creates AudioContext on Play/Chime).
  */
 class RetroAudioEngine {
-  private htmlAudio = new Audio();
+  private htmlAudio: HTMLAudioElement | null = null;
   private actx: AudioContext | null = null;
   private synthTimer: ReturnType<typeof setInterval> | null = null;
   private step = 0;
   public playing = false;
   public volume = 0.35;
-
-  constructor() {
-    this.htmlAudio.loop = true;
-    this.htmlAudio.volume = this.volume;
-  }
 
   private ensureCtx(): AudioContext | null {
     try {
@@ -138,9 +125,7 @@ class RetroAudioEngine {
         const AC = window.AudioContext || (window as any).webkitAudioContext;
         if (AC) this.actx = new AC();
       }
-      if (this.actx && this.actx.state === 'suspended') {
-        void this.actx.resume();
-      }
+      if (this.actx && this.actx.state === 'suspended') void this.actx.resume();
       return this.actx;
     } catch {
       return null;
@@ -149,7 +134,7 @@ class RetroAudioEngine {
 
   setVolume(v: number) {
     this.volume = Math.max(0, Math.min(1, v));
-    this.htmlAudio.volume = this.volume;
+    if (this.htmlAudio) this.htmlAudio.volume = this.volume;
   }
 
   play(track: TrackItem) {
@@ -157,11 +142,13 @@ class RetroAudioEngine {
     this.playing = true;
 
     if (track.url) {
+      if (!this.htmlAudio) {
+        this.htmlAudio = new Audio();
+        this.htmlAudio.loop = true;
+      }
       this.htmlAudio.src = track.url;
       this.htmlAudio.volume = this.volume;
-      void this.htmlAudio.play().catch(() => {
-        this.playing = false;
-      });
+      void this.htmlAudio.play().catch(() => { this.playing = false; });
       return;
     }
 
@@ -176,17 +163,14 @@ class RetroAudioEngine {
       const now = this.actx.currentTime;
       const freq = notes[this.step % notes.length];
       this.step++;
-
       const osc = this.actx.createOscillator();
       const gain = this.actx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, now);
-
       const peak = Math.max(0.01, this.volume * 0.22);
       gain.gain.setValueAtTime(0.0001, now);
       gain.gain.exponentialRampToValueAtTime(peak, now + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + (tempo / 1000) * 0.92);
-
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + (tempo / 1000) * 0.9);
       osc.connect(gain);
       gain.connect(this.actx.destination);
       osc.start(now);
@@ -199,11 +183,8 @@ class RetroAudioEngine {
 
   stop() {
     this.playing = false;
-    try { this.htmlAudio.pause(); } catch {}
-    if (this.synthTimer) {
-      clearInterval(this.synthTimer);
-      this.synthTimer = null;
-    }
+    try { this.htmlAudio?.pause(); } catch {}
+    if (this.synthTimer) { clearInterval(this.synthTimer); this.synthTimer = null; }
   }
 
   playChime() {
@@ -229,465 +210,148 @@ class RetroAudioEngine {
     this.stop();
     try { void this.actx?.close(); } catch {}
     this.actx = null;
+    this.htmlAudio = null;
   }
 }
 
 const STYLE_CSS = `
-/* ---------- Circular PC-Icon-Only Floating Pill ---------- */
 #rpc06_pill {
-  position: fixed !important;
-  z-index: 3540 !important;
-  width: 38px !important;
-  height: 38px !important;
-  padding: 0 !important;
-  border-radius: 50% !important;
-  display: grid !important;
-  place-items: center !important;
+  position: fixed !important; z-index: 3540 !important;
+  width: 38px !important; height: 38px !important; padding: 0 !important;
+  border-radius: 50% !important; display: grid !important; place-items: center !important;
   background: linear-gradient(145deg, #3b82f6 0%, #1d4ed8 60%, #1e3a8a 100%) !important;
   border: 1.5px solid #93c5fd !important;
-  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
-  color: #fff !important;
-  cursor: pointer !important;
-  user-select: none !important;
-  -webkit-user-select: none !important;
-  touch-action: none !important;
-  transition: transform 0.15s ease !important;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.45) !important;
+  color: #fff !important; cursor: pointer !important;
+  user-select: none !important; -webkit-user-select: none !important; touch-action: none !important;
+  transition: transform 0.14s ease !important;
 }
 #rpc06_pill[hidden] { display: none !important; }
 #rpc06_pill:active { transform: scale(0.92) !important; }
 
-/* ---------- 2006 MSN/AIM In-Chat Notification Toast ---------- */
 #rpc06_toast {
-  position: fixed !important;
-  right: 14px !important;
-  bottom: 84px !important;
-  z-index: 40500 !important;
-  width: min(310px, calc(100vw - 28px)) !important;
-  border-radius: 8px !important;
-  border: 2px solid #0054e3 !important;
+  position: fixed !important; right: 14px !important; bottom: 84px !important; z-index: 40500 !important;
+  width: min(300px, calc(100vw - 28px)) !important;
+  border-radius: 8px !important; border: 2px solid #0054e3 !important;
   background: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%) !important;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55) !important;
-  overflow: hidden !important;
-  font-family: Tahoma, Verdana, sans-serif !important;
-  color: #111 !important;
-  transform: translateY(24px) scale(0.96) !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease !important;
+  box-shadow: 0 10px 26px rgba(0,0,0,0.48) !important; overflow: hidden !important;
+  font-family: Tahoma, Verdana, sans-serif !important; color: #111 !important;
+  transform: translateY(20px) !important; opacity: 0 !important; pointer-events: none !important;
+  transition: transform 0.22s ease, opacity 0.2s ease !important;
 }
-#rpc06_toast.show {
-  transform: translateY(0) scale(1) !important;
-  opacity: 1 !important;
-  pointer-events: auto !important;
-}
-#rpc06_toast .t-bar {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: space-between !important;
-  padding: 4px 8px !important;
-  background: linear-gradient(180deg, #0997ff 0%, #0053ee 100%) !important;
-  color: #fff !important;
-  font-size: 10.5px !important;
-  font-weight: 800 !important;
-}
-#rpc06_toast .t-x {
-  background: transparent !important;
-  border: 0 !important;
-  color: #fff !important;
-  font-weight: 800 !important;
-  cursor: pointer !important;
-  font-size: 12px !important;
-}
-#rpc06_toast .t-body {
-  display: flex !important;
-  gap: 9px !important;
-  padding: 9px 10px !important;
-  align-items: flex-start !important;
-  cursor: pointer !important;
-}
-#rpc06_toast .t-av {
-  width: 38px !important;
-  height: 38px !important;
-  border-radius: 5px !important;
-  object-fit: cover !important;
-  object-position: center 15% !important;
-  border: 1px solid #60a5fa !important;
-  background: #bfdbfe !important;
-  flex: none !important;
-}
+#rpc06_toast.show { transform: translateY(0) !important; opacity: 1 !important; pointer-events: auto !important; }
+#rpc06_toast .t-bar { display: flex !important; align-items: center !important; justify-content: space-between !important; padding: 4px 8px !important; background: linear-gradient(180deg, #0997ff, #0053ee) !important; color: #fff !important; font-size: 10.5px !important; font-weight: 800 !important; }
+#rpc06_toast .t-x { background: transparent !important; border: 0 !important; color: #fff !important; font-weight: 800 !important; cursor: pointer !important; font-size: 12px !important; }
+#rpc06_toast .t-body { display: flex !important; gap: 9px !important; padding: 9px 10px !important; align-items: flex-start !important; cursor: pointer !important; }
+#rpc06_toast .t-av { width: 36px !important; height: 36px !important; border-radius: 5px !important; object-fit: cover !important; object-position: center 15% !important; border: 1px solid #60a5fa !important; flex: none !important; }
 #rpc06_toast .t-who { font-size: 11.5px !important; font-weight: 800 !important; color: #1e3a8a !important; }
-#rpc06_toast .t-msg {
-  font-size: 11px !important;
-  color: #1f2937 !important;
-  margin-top: 2px !important;
-  line-height: 1.35 !important;
-  display: -webkit-box !important;
-  -webkit-line-clamp: 2 !important;
-  -webkit-box-orient: vertical !important;
-  overflow: hidden !important;
-}
+#rpc06_toast .t-msg { font-size: 11px !important; color: #1f2937 !important; margin-top: 2px !important; line-height: 1.35 !important; display: -webkit-box !important; -webkit-line-clamp: 2 !important; -webkit-box-orient: vertical !important; overflow: hidden !important; }
 #rpc06_toast .t-hint { font-size: 9.5px !important; color: #2563eb !important; margin-top: 4px !important; font-weight: 700 !important; }
 
-/* ---------- Fullscreen Monitor Overlay ---------- */
 #rpc06_overlay {
-  position: fixed !important;
-  inset: 0 !important;
-  z-index: 41200 !important;
-  background: rgba(5, 8, 16, 0.76) !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  padding: 14px !important;
-  box-sizing: border-box !important;
+  position: fixed !important; inset: 0 !important; z-index: 41200 !important;
+  background: rgba(5, 8, 16, 0.78) !important;
+  display: flex !important; align-items: center !important; justify-content: center !important;
+  padding: 12px !important; box-sizing: border-box !important;
   font-family: Tahoma, Verdana, Arial, sans-serif !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-  transition: opacity 0.2s ease !important;
+  opacity: 0 !important; pointer-events: none !important;
+  transition: opacity 0.18s ease !important;
 }
 #rpc06_overlay.open { opacity: 1 !important; pointer-events: auto !important; }
-#rpc06_overlay *, #rpc06_overlay *::before, #rpc06_overlay *::after {
-  box-sizing: border-box !important;
-  margin: 0;
-  padding: 0;
-}
+#rpc06_overlay *, #rpc06_overlay *::before, #rpc06_overlay *::after { box-sizing: border-box !important; margin: 0; padding: 0; }
 
 #rpc06_overlay .pc-shell {
-  width: 100% !important;
-  max-width: 540px !important;
-  height: 89dvh !important;
-  max-height: 780px !important;
-  display: flex !important;
-  flex-direction: column !important;
-  border-radius: 12px !important;
-  overflow: hidden !important;
-  border: 2px solid #0b3c9e !important;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.8), inset 0 0 0 1px rgba(255, 255, 255, 0.25) !important;
-  transform: translateY(18px) scale(0.97) !important;
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  width: 100% !important; max-width: 520px !important; height: 89dvh !important; max-height: 760px !important;
+  display: flex !important; flex-direction: column !important;
+  border-radius: 12px !important; overflow: hidden !important;
+  border: 2px solid #0b3c9e !important; box-shadow: 0 20px 55px rgba(0,0,0,0.75) !important;
+  transform: translateY(14px) scale(0.98) !important;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 #rpc06_overlay.open .pc-shell { transform: translateY(0) scale(1) !important; }
 @media (max-width: 600px) {
   #rpc06_overlay { padding: 0 !important; align-items: flex-end !important; }
-  #rpc06_overlay .pc-shell {
-    max-width: 100% !important;
-    height: 92dvh !important;
-    max-height: 92dvh !important;
-    border-radius: 14px 14px 0 0 !important;
-    border-bottom: 0 !important;
-    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
-  }
+  #rpc06_overlay .pc-shell { max-width: 100% !important; height: 92dvh !important; max-height: 92dvh !important; border-radius: 14px 14px 0 0 !important; border-bottom: 0 !important; padding-bottom: env(safe-area-inset-bottom, 0px) !important; }
 }
-
 @keyframes pc-nudge-shake {
-  0%, 100% { transform: translate(0, 0); }
-  15% { transform: translate(-7px, 4px); }
-  30% { transform: translate(7px, -4px); }
-  45% { transform: translate(-6px, -3px); }
-  60% { transform: translate(6px, 3px); }
-  75% { transform: translate(-4px, 2px); }
+  0%, 100% { transform: translate(0,0); }
+  20% { transform: translate(-6px,3px); }
+  40% { transform: translate(6px,-3px); }
+  60% { transform: translate(-5px,-2px); }
+  80% { transform: translate(5px,2px); }
 }
-#rpc06_overlay .pc-shell.nudged { animation: pc-nudge-shake 0.42s ease-in-out !important; }
+#rpc06_overlay .pc-shell.nudged { animation: pc-nudge-shake 0.38s ease-in-out !important; }
 
-/* ---------- Desktop Wallpapers ---------- */
-#rpc06_overlay .pc-screen {
-  position: relative !important;
-  flex: 1 !important;
-  min-height: 0 !important;
-  overflow: hidden !important;
-  display: flex !important;
-  flex-direction: column !important;
-  background-size: cover !important;
-  background-position: center !important;
-  transition: background 0.3s ease !important;
-}
-#rpc06_overlay .pc-screen[data-wp="bliss"] {
-  background:
-    radial-gradient(ellipse 140% 55% at 50% 108%, #4ea832 0%, #3d8c27 42%, transparent 43%),
-    radial-gradient(ellipse 90% 45% at 15% 102%, #62bd3e 0%, #489e2e 45%, transparent 46%),
-    radial-gradient(circle at 22% 24%, rgba(255, 255, 255, 0.72) 0%, transparent 18%),
-    radial-gradient(circle at 74% 18%, rgba(255, 255, 255, 0.65) 0%, transparent 22%),
-    linear-gradient(180deg, #2b7de9 0%, #6cb5f5 48%, #b9dcfb 68%, #489e2e 69%) !important;
-}
-#rpc06_overlay .pc-screen[data-wp="midnight"] {
-  background:
-    radial-gradient(circle at 80% 18%, rgba(255, 240, 190, 0.25) 0%, transparent 24%),
-    linear-gradient(180deg, #0b1530 0%, #152b5c 55%, #1d3b75 100%) !important;
-}
-#rpc06_overlay .pc-screen[data-wp="pink06"] {
-  background:
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.14) 0, rgba(255, 255, 255, 0.14) 10px, transparent 10px, transparent 20px),
-    linear-gradient(160deg, #ff7eb9 0%, #ff65a3 48%, #c084fc 100%) !important;
-}
-#rpc06_overlay .pc-screen[data-wp="matrix"] {
-  background:
-    linear-gradient(rgba(16, 185, 129, 0.1) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(16, 185, 129, 0.1) 1px, transparent 1px),
-    linear-gradient(180deg, #030b06 0%, #071b10 100%) !important;
-  background-size: 20px 20px, 20px 20px, 100% 100% !important;
-}
+#rpc06_overlay .pc-screen { position: relative !important; flex: 1 !important; min-height: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; background-size: cover !important; background-position: center !important; }
+#rpc06_overlay .pc-screen[data-wp="bliss"] { background: radial-gradient(ellipse 140% 55% at 50% 108%, #4ea832 0%, #3d8c27 42%, transparent 43%), linear-gradient(180deg, #2b7de9 0%, #6cb5f5 48%, #b9dcfb 68%, #489e2e 69%) !important; }
+#rpc06_overlay .pc-screen[data-wp="midnight"] { background: linear-gradient(180deg, #0b1530 0%, #152b5c 55%, #1d3b75 100%) !important; }
+#rpc06_overlay .pc-screen[data-wp="pink06"] { background: repeating-linear-gradient(45deg, rgba(255,255,255,0.14) 0, rgba(255,255,255,0.14) 10px, transparent 10px, transparent 20px), linear-gradient(160deg, #ff7eb9 0%, #c084fc 100%) !important; }
+#rpc06_overlay .pc-screen[data-wp="matrix"] { background: linear-gradient(rgba(16,185,129,0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(16,185,129,0.1) 1px, transparent 1px), linear-gradient(180deg, #030b06, #071b10) !important; background-size: 20px 20px, 20px 20px, 100% 100% !important; }
 
-#rpc06_overlay .pc-desktop {
-  flex: 1 !important;
-  padding: 16px 14px !important;
-  display: grid !important;
-  grid-template-columns: repeat(2, 88px) !important;
-  align-content: start !important;
-  gap: 12px 10px !important;
-}
-#rpc06_overlay .pc-icon {
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-  gap: 4px !important;
-  padding: 7px 4px !important;
-  border-radius: 6px !important;
-  border: 1px solid transparent !important;
-  background: transparent !important;
-  color: #fff !important;
-  cursor: pointer !important;
-  text-align: center !important;
-  transition: background 0.15s ease, transform 0.12s ease !important;
-}
-#rpc06_overlay .pc-icon:hover { background: rgba(11, 97, 255, 0.34) !important; border-color: rgba(173, 214, 255, 0.72) !important; }
-#rpc06_overlay .pc-icon:active { transform: scale(0.94) !important; }
-#rpc06_overlay .pc-icon-glyph {
-  width: 42px !important;
-  height: 42px !important;
-  border-radius: 10px !important;
-  display: grid !important;
-  place-items: center !important;
-  font-size: 22px !important;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(220, 232, 248, 0.9)) !important;
-  border: 1px solid rgba(0, 0, 0, 0.24) !important;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.38) !important;
-}
-#rpc06_overlay .pc-icon-lbl {
-  font-size: 10.5px !important;
-  font-weight: 700 !important;
-  line-height: 1.2 !important;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.85) !important;
-}
+#rpc06_overlay .pc-desktop { flex: 1 !important; padding: 14px !important; display: grid !important; grid-template-columns: repeat(2, 86px) !important; align-content: start !important; gap: 10px !important; }
+#rpc06_overlay .pc-icon { display: flex !important; flex-direction: column !important; align-items: center !important; gap: 4px !important; padding: 6px 4px !important; border-radius: 6px !important; border: 1px solid transparent !important; background: transparent !important; color: #fff !important; cursor: pointer !important; text-align: center !important; }
+#rpc06_overlay .pc-icon:hover { background: rgba(11,97,255,0.32) !important; border-color: rgba(173,214,255,0.7) !important; }
+#rpc06_overlay .pc-icon-glyph { width: 40px !important; height: 40px !important; border-radius: 9px !important; display: grid !important; place-items: center !important; font-size: 21px !important; background: linear-gradient(180deg, #fff, #dce8f8) !important; border: 1px solid rgba(0,0,0,0.22) !important; box-shadow: 0 2px 6px rgba(0,0,0,0.34) !important; }
+#rpc06_overlay .pc-icon-lbl { font-size: 10.5px !important; font-weight: 700 !important; line-height: 1.2 !important; text-shadow: 0 1px 3px rgba(0,0,0,0.95) !important; }
+#rpc06_overlay .pc-sticky { position: absolute !important; right: 12px !important; top: 14px !important; width: 148px !important; background: #fef08a !important; color: #3f3412 !important; padding: 8px 9px !important; border: 1px solid #d4b830 !important; box-shadow: 2px 3px 10px rgba(0,0,0,0.32) !important; font-size: 10.5px !important; line-height: 1.35 !important; transform: rotate(1.5deg) !important; }
+#rpc06_overlay .pc-sticky b { display: block !important; margin-bottom: 3px !important; border-bottom: 1px dashed rgba(0,0,0,0.2) !important; padding-bottom: 2px !important; }
 
-#rpc06_overlay .pc-sticky {
-  position: absolute !important;
-  right: 12px !important;
-  top: 16px !important;
-  width: 154px !important;
-  background: #fef08a !important;
-  color: #3f3412 !important;
-  padding: 9px 10px !important;
-  border: 1px solid #d4b830 !important;
-  box-shadow: 2px 4px 12px rgba(0, 0, 0, 0.35) !important;
-  font-size: 10.5px !important;
-  line-height: 1.35 !important;
-  transform: rotate(1.5deg) !important;
-}
-#rpc06_overlay .pc-sticky b { display: block !important; margin-bottom: 3px !important; border-bottom: 1px dashed rgba(0, 0, 0, 0.22) !important; padding-bottom: 2px !important; }
-
-/* ---------- Persistent Smooth XP Application Window ---------- */
 #rpc06_overlay .pc-win {
-  position: absolute !important;
-  inset: 5px !important;
-  display: flex !important;
-  flex-direction: column !important;
-  border-radius: 8px 8px 4px 4px !important;
-  border: 2px solid #0054e3 !important;
-  background: #ece9d8 !important;
-  color: #111 !important;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.58) !important;
-  overflow: hidden !important;
-  z-index: 5 !important;
-  opacity: 0 !important;
-  transform: translateY(14px) scale(0.97) !important;
-  pointer-events: none !important;
-  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  position: absolute !important; inset: 5px !important; display: flex !important; flex-direction: column !important;
+  border-radius: 8px 8px 4px 4px !important; border: 2px solid #0054e3 !important; background: #ece9d8 !important; color: #111 !important;
+  box-shadow: 0 10px 26px rgba(0,0,0,0.52) !important; overflow: hidden !important; z-index: 5 !important;
+  opacity: 0 !important; transform: translateY(12px) scale(0.98) !important; pointer-events: none !important;
+  transition: opacity 0.18s ease, transform 0.2s ease !important;
 }
-#rpc06_overlay .pc-win.open {
-  opacity: 1 !important;
-  transform: translateY(0) scale(1) !important;
-  pointer-events: auto !important;
-}
-#rpc06_overlay .pc-win-bar {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: space-between !important;
-  gap: 8px !important;
-  padding: 5px 8px !important;
-  background: linear-gradient(180deg, #0997ff 0%, #0053ee 14%, #0050ee 84%, #06f 100%) !important;
-  color: #fff !important;
-  flex: none !important;
-}
-#rpc06_overlay .pc-win-title { font-size: 11.5px !important; font-weight: 700 !important; text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.55) !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+#rpc06_overlay .pc-win.open { opacity: 1 !important; transform: translateY(0) scale(1) !important; pointer-events: auto !important; }
+#rpc06_overlay .pc-win-bar { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important; padding: 5px 8px !important; background: linear-gradient(180deg, #0997ff 0%, #0053ee 15%, #0050ee 85%, #06f 100%) !important; color: #fff !important; flex: none !important; }
+#rpc06_overlay .pc-win-title { font-size: 11.5px !important; font-weight: 700 !important; text-shadow: 1px 1px 1px rgba(0,0,0,0.5) !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
 #rpc06_overlay .pc-win-btns { display: flex !important; gap: 4px !important; flex: none !important; }
-#rpc06_overlay .pc-win-btn {
-  width: 21px !important;
-  height: 21px !important;
-  border-radius: 3px !important;
-  border: 1px solid #fff !important;
-  background: linear-gradient(180deg, #3c8eff 0%, #1c5ed6 100%) !important;
-  color: #fff !important;
-  font-size: 11px !important;
-  font-weight: 800 !important;
-  display: grid !important;
-  place-items: center !important;
-  cursor: pointer !important;
-}
-#rpc06_overlay .pc-win-btn.red { background: linear-gradient(180deg, #f07b63 0%, #d4371d 100%) !important; }
-#rpc06_overlay .pc-win-body {
-  flex: 1 !important;
-  min-height: 0 !important;
-  overflow-y: auto !important;
-  -webkit-overflow-scrolling: touch !important;
-  background: #ece9d8 !important;
-  color: #111 !important;
-}
+#rpc06_overlay .pc-win-btn { width: 21px !important; height: 21px !important; border-radius: 3px !important; border: 1px solid #fff !important; background: linear-gradient(180deg, #3c8eff, #1c5ed6) !important; color: #fff !important; font-size: 11px !important; font-weight: 800 !important; display: grid !important; place-items: center !important; cursor: pointer !important; }
+#rpc06_overlay .pc-win-btn.red { background: linear-gradient(180deg, #f07b63, #d4371d) !important; }
+#rpc06_overlay .pc-win-body { flex: 1 !important; min-height: 0 !important; overflow-y: auto !important; -webkit-overflow-scrolling: touch !important; background: #ece9d8 !important; color: #111 !important; }
 
-#rpc06_overlay .xp-btn {
-  padding: 5px 10px !important;
-  border-radius: 3px !important;
-  border: 1px solid #003c74 !important;
-  background: linear-gradient(180deg, #fff 0%, #ecebe6 55%, #d8d5c9 100%) !important;
-  color: #111 !important;
-  font-family: Tahoma, Verdana, sans-serif !important;
-  font-size: 11px !important;
-  font-weight: 700 !important;
-  cursor: pointer !important;
-  box-shadow: inset 0 1px 0 #fff !important;
-  transition: transform 0.1s ease, filter 0.15s ease !important;
-}
-#rpc06_overlay .xp-btn:active:not(:disabled) { transform: scale(0.96) !important; }
+#rpc06_overlay .xp-btn { padding: 5px 9px !important; border-radius: 3px !important; border: 1px solid #003c74 !important; background: linear-gradient(180deg, #fff 0%, #ecebe6 55%, #d8d5c9 100%) !important; color: #111 !important; font-family: Tahoma, Verdana, sans-serif !important; font-size: 11px !important; font-weight: 700 !important; cursor: pointer !important; }
 #rpc06_overlay .xp-btn:disabled { opacity: 0.5 !important; cursor: wait !important; }
-#rpc06_overlay .xp-btn.blue { background: linear-gradient(180deg, #3a7be0 0%, #1a54b8 100%) !important; color: #fff !important; border-color: #0e357d !important; }
-#rpc06_overlay .xp-btn.pink { background: linear-gradient(180deg, #ec4899 0%, #be185d 100%) !important; color: #fff !important; border-color: #831843 !important; }
+#rpc06_overlay .xp-btn.blue { background: linear-gradient(180deg, #3a7be0, #1a54b8) !important; color: #fff !important; border-color: #0e357d !important; }
+#rpc06_overlay .xp-btn.pink { background: linear-gradient(180deg, #ec4899, #be185d) !important; color: #fff !important; border-color: #831843 !important; }
 
-/* ---------- MySpace '06 + 10 Themes + Deep Customizer ---------- */
 #rpc06_overlay .ie-addr { display: flex !important; align-items: center !important; gap: 5px !important; padding: 5px 8px !important; background: #ece9d8 !important; border-bottom: 1px solid #aca899 !important; font-size: 11px !important; }
 #rpc06_overlay .ie-url { flex: 1 !important; background: #fff !important; border: 1px solid #7f9db9 !important; padding: 3px 6px !important; font-size: 10.5px !important; color: #111 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
 
 #rpc06_overlay .ms-page {
-  --ms-outer: #e5e5e5;
-  --ms-card: #ffffff;
-  --ms-card-border: #b5b5b5;
-  --ms-text: #111111;
-  --ms-muted: #555555;
-  --ms-head1-bg: #6698cb;
-  --ms-head1-fg: #ffffff;
-  --ms-head2-bg: #ffcc99;
-  --ms-head2-fg: #ff6600;
-  --ms-link: #003399;
-  --ms-cmt-bg: #d5e8fb;
-  --ms-cmt-in: #f5faff;
-  --ms-font: Verdana, Arial, sans-serif;
-  --ms-bstyle: solid;
-  position: relative !important;
-  background: var(--ms-outer) !important;
-  background-size: cover !important;
-  background-position: center !important;
-  min-height: 100% !important;
-  font-family: var(--ms-font) !important;
-  font-size: 11px !important;
-  color: var(--ms-text) !important;
-  padding-bottom: 18px !important;
-  transition: background 0.25s ease, color 0.22s ease !important;
+  --ms-outer: #e5e5e5; --ms-card: #ffffff; --ms-card-border: #b5b5b5; --ms-text: #111111; --ms-muted: #555555;
+  --ms-head1-bg: #6698cb; --ms-head1-fg: #ffffff; --ms-head2-bg: #ffcc99; --ms-head2-fg: #ff6600;
+  --ms-link: #003399; --ms-cmt-bg: #d5e8fb; --ms-cmt-in: #f5faff; --ms-font: Verdana, Arial, sans-serif; --ms-bstyle: solid;
+  position: relative !important; background: var(--ms-outer) !important; background-size: cover !important; background-position: center !important;
+  min-height: 100% !important; font-family: var(--ms-font) !important; font-size: 11px !important; color: var(--ms-text) !important; padding-bottom: 16px !important;
 }
 #rpc06_overlay .ms-page[data-ms-font="comic"]  { --ms-font: "Comic Sans MS", "Chalkboard SE", cursive, sans-serif; }
 #rpc06_overlay .ms-page[data-ms-font="mono"]   { --ms-font: "Courier New", Courier, monospace; }
 #rpc06_overlay .ms-page[data-ms-font="serif"]  { --ms-font: Georgia, "Times New Roman", serif; }
 #rpc06_overlay .ms-page[data-ms-font="impact"] { --ms-font: "Trebuchet MS", "Arial Black", sans-serif; }
 
-#rpc06_overlay .ms-page[data-ms-theme="scene"] {
-  --ms-outer: repeating-linear-gradient(135deg, #111 0, #111 10px, #1c1018 10px, #1c1018 20px);
-  --ms-card: rgba(18, 16, 22, 0.94); --ms-card-border: #ec4899; --ms-text: #f9fafb; --ms-muted: #d1d5db;
-  --ms-head1-bg: #ec4899; --ms-head1-fg: #111; --ms-head2-bg: #27272a; --ms-head2-fg: #f472b6;
-  --ms-link: #f9a8d4; --ms-cmt-bg: #241522; --ms-cmt-in: #171219;
-}
-#rpc06_overlay .ms-page[data-ms-theme="y2k"] {
-  --ms-outer: repeating-linear-gradient(45deg, #ffd6eb 0, #ffd6eb 12px, #ffeaf5 12px, #ffeaf5 24px);
-  --ms-card: rgba(255, 252, 254, 0.94); --ms-card-border: #f472b6; --ms-text: #3b1028; --ms-muted: #833860;
-  --ms-head1-bg: linear-gradient(90deg, #f472b6, #c084fc); --ms-head1-fg: #fff; --ms-head2-bg: #fce7f3; --ms-head2-fg: #db2777;
-  --ms-link: #be185d; --ms-cmt-bg: #fce7f3; --ms-cmt-in: #fff7fb;
-}
-#rpc06_overlay .ms-page[data-ms-theme="mcbling"] {
-  --ms-outer: repeating-linear-gradient(-45deg, #ff1493 0, #ff1493 14px, #ff69b4 14px, #ff69b4 28px);
-  --ms-card: rgba(255, 245, 252, 0.95); --ms-card-border: #ff1493; --ms-text: #2a0619; --ms-muted: #9d174d;
-  --ms-head1-bg: linear-gradient(90deg, #ff1493, #fb7185); --ms-head1-fg: #fff; --ms-head2-bg: #18181b; --ms-head2-fg: #f9a8d4;
-  --ms-link: #db2777; --ms-cmt-bg: #ffe4f3; --ms-cmt-in: #fff;
-}
-#rpc06_overlay .ms-page[data-ms-theme="goth"] {
-  --ms-outer: radial-gradient(circle at top, #2a0a12, #090608);
-  --ms-card: rgba(15, 11, 14, 0.94); --ms-card-border: #991b1b; --ms-text: #f3e8e8; --ms-muted: #b8a3a3;
-  --ms-head1-bg: #7f1d1d; --ms-head1-fg: #fef2f2; --ms-head2-bg: #261216; --ms-head2-fg: #f87171;
-  --ms-link: #fca5a5; --ms-cmt-bg: #211014; --ms-cmt-in: #140b0d;
-}
-#rpc06_overlay .ms-page[data-ms-theme="coquette"] {
-  --ms-outer: radial-gradient(circle at 20% 20%, #fff1f5, #f9e3ea 55%, #f2d5df 100%);
-  --ms-card: rgba(255, 252, 253, 0.94); --ms-card-border: #d99ab0; --ms-text: #4a2330; --ms-muted: #8c5a6c;
-  --ms-head1-bg: #e8b4c6; --ms-head1-fg: #4a2330; --ms-head2-bg: #fdf2f6; --ms-head2-fg: #b85c7c;
-  --ms-link: #9d4565; --ms-cmt-bg: #faebf0; --ms-cmt-in: #fffafc;
-}
-#rpc06_overlay .ms-page[data-ms-theme="vapor"] {
-  --ms-outer: linear-gradient(160deg, #1e1b4b 0%, #581c87 48%, #0f766e 100%);
-  --ms-card: rgba(17, 15, 36, 0.92); --ms-card-border: #2dd4bf; --ms-text: #f0fdfa; --ms-muted: #a5f3fc;
-  --ms-head1-bg: linear-gradient(90deg, #ec4899, #2dd4bf); --ms-head1-fg: #0f172a; --ms-head2-bg: #2e1065; --ms-head2-fg: #f472b6;
-  --ms-link: #5eead4; --ms-cmt-bg: #1e1b4b; --ms-cmt-in: #141133;
-}
-#rpc06_overlay .ms-page[data-ms-theme="grunge"] {
-  --ms-outer: linear-gradient(180deg, #292524 0%, #1c1917 100%);
-  --ms-card: rgba(34, 31, 29, 0.94); --ms-card-border: #a8a29e; --ms-text: #e7e5e4; --ms-muted: #a8a29e;
-  --ms-head1-bg: #57534e; --ms-head1-fg: #fafaf9; --ms-head2-bg: #44403c; --ms-head2-fg: #fbbf24;
-  --ms-link: #fcd34d; --ms-cmt-bg: #292524; --ms-cmt-in: #1c1917;
-}
-#rpc06_overlay .ms-page[data-ms-theme="pastel"] {
-  --ms-outer: linear-gradient(160deg, #e0f2fe 0%, #fce7f3 50%, #fef9c3 100%);
-  --ms-card: rgba(255, 255, 255, 0.92); --ms-card-border: #93c5fd; --ms-text: #334155; --ms-muted: #64748b;
-  --ms-head1-bg: #93c5fd; --ms-head1-fg: #1e3a8a; --ms-head2-bg: #fbcfe8; --ms-head2-fg: #9d174d;
-  --ms-link: #4f46e5; --ms-cmt-bg: #eff6ff; --ms-cmt-in: #ffffff;
-}
-#rpc06_overlay .ms-page[data-ms-theme="cyber"] {
-  --ms-outer: linear-gradient(180deg, #020b06, #071f12);
-  --ms-card: rgba(5, 18, 11, 0.94); --ms-card-border: #10b981; --ms-text: #d1fae5; --ms-muted: #6ee7b7;
-  --ms-head1-bg: #065f46; --ms-head1-fg: #a7f3d0; --ms-head2-bg: #022c22; --ms-head2-fg: #34d399;
-  --ms-link: #34d399; --ms-cmt-bg: #06281c; --ms-cmt-in: #031710;
-}
+#rpc06_overlay .ms-page[data-ms-theme="scene"] { --ms-outer: repeating-linear-gradient(135deg,#111 0,#111 10px,#1c1018 10px,#1c1018 20px); --ms-card: rgba(18,16,22,0.95); --ms-card-border: #ec4899; --ms-text: #f9fafb; --ms-muted: #d1d5db; --ms-head1-bg: #ec4899; --ms-head1-fg: #111; --ms-head2-bg: #27272a; --ms-head2-fg: #f472b6; --ms-link: #f9a8d4; --ms-cmt-bg: #241522; --ms-cmt-in: #171219; }
+#rpc06_overlay .ms-page[data-ms-theme="y2k"] { --ms-outer: repeating-linear-gradient(45deg,#ffd6eb 0,#ffd6eb 12px,#ffeaf5 12px,#ffeaf5 24px); --ms-card: rgba(255,252,254,0.95); --ms-card-border: #f472b6; --ms-text: #3b1028; --ms-muted: #833860; --ms-head1-bg: linear-gradient(90deg,#f472b6,#c084fc); --ms-head1-fg: #fff; --ms-head2-bg: #fce7f3; --ms-head2-fg: #db2777; --ms-link: #be185d; --ms-cmt-bg: #fce7f3; --ms-cmt-in: #fff7fb; }
+#rpc06_overlay .ms-page[data-ms-theme="mcbling"] { --ms-outer: repeating-linear-gradient(-45deg,#ff1493 0,#ff1493 14px,#ff69b4 14px,#ff69b4 28px); --ms-card: rgba(255,245,252,0.96); --ms-card-border: #ff1493; --ms-text: #2a0619; --ms-muted: #9d174d; --ms-head1-bg: linear-gradient(90deg,#ff1493,#fb7185); --ms-head1-fg: #fff; --ms-head2-bg: #18181b; --ms-head2-fg: #f9a8d4; --ms-link: #db2777; --ms-cmt-bg: #ffe4f3; --ms-cmt-in: #fff; }
+#rpc06_overlay .ms-page[data-ms-theme="goth"] { --ms-outer: radial-gradient(circle at top,#2a0a12,#090608); --ms-card: rgba(15,11,14,0.95); --ms-card-border: #991b1b; --ms-text: #f3e8e8; --ms-muted: #b8a3a3; --ms-head1-bg: #7f1d1d; --ms-head1-fg: #fef2f2; --ms-head2-bg: #261216; --ms-head2-fg: #f87171; --ms-link: #fca5a5; --ms-cmt-bg: #211014; --ms-cmt-in: #140b0d; }
+#rpc06_overlay .ms-page[data-ms-theme="coquette"] { --ms-outer: linear-gradient(160deg,#fff1f5,#f2d5df); --ms-card: rgba(255,252,253,0.95); --ms-card-border: #d99ab0; --ms-text: #4a2330; --ms-muted: #8c5a6c; --ms-head1-bg: #e8b4c6; --ms-head1-fg: #4a2330; --ms-head2-bg: #fdf2f6; --ms-head2-fg: #b85c7c; --ms-link: #9d4565; --ms-cmt-bg: #faebf0; --ms-cmt-in: #fffafc; }
+#rpc06_overlay .ms-page[data-ms-theme="vapor"] { --ms-outer: linear-gradient(160deg,#1e1b4b,#581c87 50%,#0f766e); --ms-card: rgba(17,15,36,0.93); --ms-card-border: #2dd4bf; --ms-text: #f0fdfa; --ms-muted: #a5f3fc; --ms-head1-bg: linear-gradient(90deg,#ec4899,#2dd4bf); --ms-head1-fg: #0f172a; --ms-head2-bg: #2e1065; --ms-head2-fg: #f472b6; --ms-link: #5eead4; --ms-cmt-bg: #1e1b4b; --ms-cmt-in: #141133; }
+#rpc06_overlay .ms-page[data-ms-theme="grunge"] { --ms-outer: linear-gradient(180deg,#292524,#1c1917); --ms-card: rgba(34,31,29,0.95); --ms-card-border: #a8a29e; --ms-text: #e7e5e4; --ms-muted: #a8a29e; --ms-head1-bg: #57534e; --ms-head1-fg: #fafaf9; --ms-head2-bg: #44403c; --ms-head2-fg: #fbbf24; --ms-link: #fcd34d; --ms-cmt-bg: #292524; --ms-cmt-in: #1c1917; }
+#rpc06_overlay .ms-page[data-ms-theme="pastel"] { --ms-outer: linear-gradient(160deg,#e0f2fe,#fce7f3 50%,#fef9c3); --ms-card: rgba(255,255,255,0.94); --ms-card-border: #93c5fd; --ms-text: #334155; --ms-muted: #64748b; --ms-head1-bg: #93c5fd; --ms-head1-fg: #1e3a8a; --ms-head2-bg: #fbcfe8; --ms-head2-fg: #9d174d; --ms-link: #4f46e5; --ms-cmt-bg: #eff6ff; --ms-cmt-in: #fff; }
+#rpc06_overlay .ms-page[data-ms-theme="cyber"] { --ms-outer: linear-gradient(180deg,#020b06,#071f12); --ms-card: rgba(5,18,11,0.95); --ms-card-border: #10b981; --ms-text: #d1fae5; --ms-muted: #6ee7b7; --ms-head1-bg: #065f46; --ms-head1-fg: #a7f3d0; --ms-head2-bg: #022c22; --ms-head2-fg: #34d399; --ms-link: #34d399; --ms-cmt-bg: #06281c; --ms-cmt-in: #031710; }
 
-@keyframes ms-twinkle {
-  0%, 100% { opacity: 0.35; }
-  50% { opacity: 0.95; }
-}
-#rpc06_overlay .ms-page.has-sparkles::before {
-  content: "✦   ★   ✧   ✦   ★   ✧   ✦" !important;
-  position: sticky !important;
-  top: 0 !important;
-  display: block !important;
-  text-align: center !important;
-  font-size: 11px !important;
-  letter-spacing: 0.55em !important;
-  color: var(--ms-head2-fg) !important;
-  background: rgba(0, 0, 0, 0.14) !important;
-  padding: 2px 0 !important;
-  pointer-events: none !important;
-  animation: ms-twinkle 2.2s ease-in-out infinite !important;
-}
+#rpc06_overlay .ms-page.has-sparkles::before { content: "✦   ★   ✧   ✦   ★   ✧   ✦" !important; display: block !important; text-align: center !important; font-size: 11px !important; letter-spacing: 0.55em !important; color: var(--ms-head2-fg) !important; background: rgba(0,0,0,0.12) !important; padding: 2px 0 !important; pointer-events: none !important; }
 
 #rpc06_overlay .ms-nav { background: #003399 !important; color: #fff !important; padding: 6px 10px !important; display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important; }
 #rpc06_overlay .ms-logo { font-size: 13.5px !important; font-weight: 800 !important; }
 #rpc06_overlay .ms-logo span { font-weight: 400 !important; font-size: 9.5px !important; opacity: 0.85 !important; margin-left: 4px !important; }
 #rpc06_overlay .ms-subnav { background: #6698cb !important; padding: 4px 8px !important; display: flex !important; gap: 6px !important; flex-wrap: wrap !important; }
-#rpc06_overlay .ms-tab-link { border: 0 !important; background: transparent !important; color: #fff !important; font-size: 10.5px !important; font-weight: 700 !important; padding: 3px 8px !important; border-radius: 3px !important; cursor: pointer !important; transition: background 0.16s ease !important; }
+#rpc06_overlay .ms-tab-link { border: 0 !important; background: transparent !important; color: #fff !important; font-size: 10.5px !important; font-weight: 700 !important; padding: 3px 8px !important; border-radius: 3px !important; cursor: pointer !important; }
 #rpc06_overlay .ms-tab-link.on { background: #003399 !important; color: #fef08a !important; }
+#rpc06_overlay .ms-marquee { background: var(--ms-head2-bg) !important; color: var(--ms-head2-fg) !important; font-weight: 800 !important; font-size: 11px !important; padding: 4px 8px !important; text-align: center !important; border-bottom: 1px dashed var(--ms-card-border) !important; }
 
-#rpc06_overlay .ms-marquee { background: var(--ms-head2-bg) !important; color: var(--ms-head2-fg) !important; font-weight: 800 !important; font-size: 11px !important; padding: 4px 8px !important; text-align: center !important; border-bottom: 1px dashed var(--ms-card-border) !important; letter-spacing: 0.04em !important; }
-
-#rpc06_overlay .ms-wrap {
-  background: var(--ms-card) !important;
-  margin: 8px !important;
-  border: 2px var(--ms-bstyle) var(--ms-card-border) !important;
-  padding: 10px !important;
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 10px !important;
-  transition: background 0.25s ease, border-color 0.25s ease !important;
-}
+#rpc06_overlay .ms-wrap { background: var(--ms-card) !important; margin: 8px !important; border: 2px var(--ms-bstyle) var(--ms-card-border) !important; padding: 10px !important; display: flex !important; flex-direction: column !important; gap: 10px !important; }
 #rpc06_overlay .ms-hero { display: flex !important; gap: 10px !important; align-items: flex-start !important; }
 #rpc06_overlay .ms-pic { width: 82px !important; height: 100px !important; min-width: 82px !important; max-width: 82px !important; object-fit: cover !important; object-position: center 15% !important; border: 2px var(--ms-bstyle) var(--ms-card-border) !important; background: #dbeafe !important; display: block !important; }
 #rpc06_overlay .ms-pic-ph { display: grid !important; place-items: center !important; font-size: 26px !important; font-weight: 800 !important; color: #003399 !important; }
@@ -701,9 +365,8 @@ const STYLE_CSS = `
 #rpc06_overlay .ms-hits { font-family: "Courier New", monospace !important; font-size: 10px !important; font-weight: 700 !important; background: #111 !important; color: #4ade80 !important; padding: 2px 6px !important; border: 1px inset #555 !important; width: fit-content !important; }
 
 #rpc06_overlay .ms-blinkies { display: flex !important; flex-wrap: wrap !important; gap: 5px !important; }
-#rpc06_overlay .ms-blinkie { font-family: "Courier New", monospace !important; font-size: 9.5px !important; font-weight: 800 !important; padding: 2px 7px !important; border: 1px solid rgba(255, 255, 255, 0.5) !important; letter-spacing: 0.05em !important; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28) !important; }
-
-#rpc06_overlay .ms-player { display: flex !important; align-items: center !important; gap: 8px !important; padding: 5px 8px !important; background: linear-gradient(180deg, #3f3f46 0%, #18181b 100%) !important; border: 1px solid #000 !important; border-radius: 4px !important; color: #bef264 !important; font-family: "Courier New", monospace !important; font-size: 10.5px !important; }
+#rpc06_overlay .ms-blinkie { font-family: "Courier New", monospace !important; font-size: 9.5px !important; font-weight: 800 !important; padding: 2px 7px !important; border: 1px solid rgba(255,255,255,0.5) !important; }
+#rpc06_overlay .ms-player { display: flex !important; align-items: center !important; gap: 8px !important; padding: 5px 8px !important; background: linear-gradient(180deg, #3f3f46, #18181b) !important; border: 1px solid #000 !important; border-radius: 4px !important; color: #bef264 !important; font-family: "Courier New", monospace !important; font-size: 10.5px !important; }
 #rpc06_overlay .ms-play-btn { width: 24px !important; height: 22px !important; border-radius: 3px !important; border: 1px solid #999 !important; background: linear-gradient(180deg, #e4e4e7, #71717a) !important; color: #111 !important; display: grid !important; place-items: center !important; font-size: 10px !important; font-weight: 800 !important; flex: none !important; cursor: pointer !important; }
 #rpc06_overlay .ms-song-txt { flex: 1 !important; min-width: 0 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
 
@@ -714,8 +377,7 @@ const STYLE_CSS = `
 
 #rpc06_overlay .ms-friends { display: grid !important; grid-template-columns: repeat(4, 1fr) !important; gap: 6px !important; }
 #rpc06_overlay .ms-friend { display: flex !important; flex-direction: column !important; align-items: center !important; gap: 3px !important; text-align: center !important; }
-#rpc06_overlay .ms-friend img,
-#rpc06_overlay .ms-friend .ms-fr-ph { width: 50px !important; height: 50px !important; min-width: 50px !important; max-width: 50px !important; object-fit: cover !important; object-position: center 15% !important; border: 1.5px var(--ms-bstyle) var(--ms-card-border) !important; background: var(--ms-cmt-bg) !important; display: block !important; }
+#rpc06_overlay .ms-friend img, #rpc06_overlay .ms-friend .ms-fr-ph { width: 48px !important; height: 48px !important; object-fit: cover !important; object-position: center 15% !important; border: 1.5px var(--ms-bstyle) var(--ms-card-border) !important; background: var(--ms-cmt-bg) !important; display: block !important; }
 #rpc06_overlay .ms-friend .ms-fr-ph { display: grid !important; place-items: center !important; font-size: 18px !important; font-weight: 800 !important; color: var(--ms-link) !important; }
 #rpc06_overlay .ms-friend span { font-size: 9.5px !important; font-weight: 700 !important; color: var(--ms-link) !important; max-width: 64px !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
 
@@ -724,7 +386,7 @@ const STYLE_CSS = `
 #rpc06_overlay .ms-bul-date { font-size: 9.5px !important; color: var(--ms-muted) !important; margin-bottom: 4px !important; }
 #rpc06_overlay .ms-post-img { width: 100% !important; max-height: 220px !important; object-fit: cover !important; border-radius: 4px !important; border: 1.5px solid var(--ms-card-border) !important; margin: 5px 0 6px !important; display: block !important; }
 #rpc06_overlay .ms-draft-pic { display: flex !important; align-items: center !important; gap: 8px !important; padding: 5px 7px !important; background: var(--ms-cmt-in) !important; border: 1px dashed var(--ms-card-border) !important; border-radius: 4px !important; }
-#rpc06_overlay .ms-draft-pic img { width: 44px !important; height: 44px !important; object-fit: cover !important; border-radius: 3px !important; }
+#rpc06_overlay .ms-draft-pic img { width: 42px !important; height: 42px !important; object-fit: cover !important; border-radius: 3px !important; flex: none !important; }
 
 #rpc06_overlay .ms-comment { display: grid !important; grid-template-columns: 74px 1fr !important; gap: 6px !important; border: 1px solid var(--ms-card-border) !important; background: var(--ms-cmt-bg) !important; padding: 5px !important; }
 #rpc06_overlay .ms-comment-who { font-weight: 800 !important; color: var(--ms-link) !important; font-size: 10px !important; word-break: break-word !important; }
@@ -732,9 +394,8 @@ const STYLE_CSS = `
 #rpc06_overlay .ms-comment-ts { font-size: 9px !important; color: var(--ms-muted) !important; margin-bottom: 2px !important; }
 
 #rpc06_overlay .ms-post-row { display: flex !important; gap: 6px !important; }
-#rpc06_overlay .ms-input,
-#rpc06_overlay .ms-textarea { flex: 1 !important; width: 100% !important; padding: 6px 8px !important; border: 1px solid #7f9db9 !important; background: #fff !important; color: #111 !important; font-family: Verdana, sans-serif !important; font-size: 11px !important; }
-#rpc06_overlay .ms-textarea { min-height: 54px !important; resize: vertical !important; }
+#rpc06_overlay .ms-input, #rpc06_overlay .ms-textarea { flex: 1 !important; width: 100% !important; padding: 6px 8px !important; border: 1px solid #7f9db9 !important; background: #fff !important; color: #111 !important; font-family: Verdana, sans-serif !important; font-size: 11px !important; }
+#rpc06_overlay .ms-textarea { min-height: 52px !important; resize: vertical !important; }
 
 #rpc06_overlay .ms-drawer { background: #f4f3ee !important; color: #111 !important; border: 1px solid #8c897c !important; padding: 9px !important; display: flex !important; flex-direction: column !important; gap: 8px !important; font-family: Tahoma, Verdana, sans-serif !important; }
 #rpc06_overlay .ms-chip-row { display: flex !important; flex-wrap: wrap !important; gap: 5px !important; }
@@ -742,7 +403,6 @@ const STYLE_CSS = `
 #rpc06_overlay .ms-chip.on { background: #003399 !important; color: #fff !important; border-color: #003399 !important; }
 #rpc06_overlay .ms-color-inp { width: 32px !important; height: 24px !important; border: 1px solid #7f9db9 !important; background: #fff !important; cursor: pointer !important; padding: 1px !important; }
 
-/* ---------- Group Chat & Messenger ---------- */
 #rpc06_overlay .im-wrap { display: flex !important; flex-direction: column !important; height: 100% !important; background: #eef3fa !important; }
 #rpc06_overlay .im-away { padding: 6px 10px !important; background: #fff9db !important; border-bottom: 1px solid #e6d38a !important; font-size: 11px !important; color: #5c4b14 !important; display: flex !important; justify-content: space-between !important; align-items: center !important; gap: 8px !important; }
 #rpc06_overlay .im-log { flex: 1 !important; overflow-y: auto !important; padding: 10px !important; background: #fff !important; border-bottom: 1px solid #b8c9e0 !important; display: flex !important; flex-direction: column !important; gap: 7px !important; font-size: 12px !important; color: #111 !important; }
@@ -754,11 +414,10 @@ const STYLE_CSS = `
 #rpc06_overlay .im-sync-tag { font-size: 9px !important; background: #dbeafe !important; color: #1e40af !important; padding: 1px 5px !important; border-radius: 3px !important; margin-left: 5px !important; font-weight: 700 !important; }
 #rpc06_overlay .im-bar { padding: 8px !important; display: flex !important; gap: 6px !important; background: #ece9d8 !important; }
 
-/* ---------- Winamp '06 ---------- */
 #rpc06_overlay .wa-wrap { background: #181a20 !important; color: #a3e635 !important; min-height: 100% !important; padding: 12px !important; display: flex !important; flex-direction: column !important; gap: 10px !important; font-family: "Courier New", monospace !important; }
 #rpc06_overlay .wa-lcd { background: #07090d !important; border: 2px inset #3f4452 !important; padding: 10px !important; display: flex !important; flex-direction: column !important; gap: 8px !important; }
-#rpc06_overlay .wa-eq { display: flex !important; align-items: flex-end !important; gap: 4px !important; height: 34px !important; }
-#rpc06_overlay .wa-eq i { flex: 1 !important; background: linear-gradient(180deg, #ef4444 0%, #facc15 45%, #4ade80 100%) !important; height: 22% !important; border-radius: 1px !important; }
+#rpc06_overlay .wa-eq { display: flex !important; align-items: flex-end !important; gap: 4px !important; height: 32px !important; }
+#rpc06_overlay .wa-eq i { flex: 1 !important; background: linear-gradient(180deg, #ef4444, #facc15 45%, #4ade80) !important; height: 22% !important; border-radius: 1px !important; }
 #rpc06_overlay .wa-wrap.playing .wa-eq i { animation: wa-bounce 0.6s ease-in-out infinite alternate !important; }
 @keyframes wa-bounce { 0% { height: 15%; } 100% { height: 95%; } }
 #rpc06_overlay .wa-vol { display: flex !important; align-items: center !important; gap: 8px !important; font-size: 10.5px !important; color: #9ca3af !important; }
@@ -768,35 +427,31 @@ const STYLE_CSS = `
 #rpc06_overlay .wa-track { flex: 1 !important; min-width: 0 !important; display: flex !important; justify-content: space-between !important; gap: 8px !important; padding: 6px 8px !important; background: #111318 !important; border: 1px solid #2b303d !important; color: #bef264 !important; font-size: 11px !important; cursor: pointer !important; text-align: left !important; }
 #rpc06_overlay .wa-track.on { background: #1e3a8a !important; color: #fff !important; border-color: #60a5fa !important; }
 #rpc06_overlay .wa-del { width: 26px !important; flex: none !important; background: #1f1318 !important; border: 1px solid #4c1d2e !important; color: #fda4af !important; font-weight: 800 !important; font-size: 12px !important; cursor: pointer !important; }
-#rpc06_overlay .wa-del:hover { background: #991b1b !important; color: #fff !important; }
 
-/* ---------- Magic 8-Ball, Notepad, Control Panel ---------- */
 #rpc06_overlay .eb-wrap { padding: 16px !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: 14px !important; text-align: center !important; }
-#rpc06_overlay .eb-orb { width: 170px !important; height: 170px !important; border-radius: 50% !important; background: radial-gradient(circle at 32% 28%, #475569 0%, #0f172a 48%, #020617 100%) !important; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45), inset 0 2px 8px rgba(255, 255, 255, 0.25) !important; display: grid !important; place-items: center !important; padding: 24px !important; }
-#rpc06_overlay .eb-win { width: 96px !important; height: 96px !important; border-radius: 50% !important; background: radial-gradient(circle, #1e3a8a 0%, #0f172a 100%) !important; border: 3px solid #334155 !important; display: grid !important; place-items: center !important; color: #bfdbfe !important; font-size: 11px !important; font-weight: 800 !important; padding: 8px !important; line-height: 1.25 !important; }
+#rpc06_overlay .eb-orb { width: 164px !important; height: 164px !important; border-radius: 50% !important; background: radial-gradient(circle at 32% 28%, #475569, #0f172a 48%, #020617) !important; box-shadow: 0 10px 24px rgba(0,0,0,0.42) !important; display: grid !important; place-items: center !important; padding: 22px !important; }
+#rpc06_overlay .eb-win { width: 92px !important; height: 92px !important; border-radius: 50% !important; background: radial-gradient(circle, #1e3a8a, #0f172a) !important; border: 3px solid #334155 !important; display: grid !important; place-items: center !important; color: #bfdbfe !important; font-size: 11px !important; font-weight: 800 !important; padding: 8px !important; line-height: 1.25 !important; }
 
 #rpc06_overlay .np-wrap { display: flex !important; flex-direction: column !important; height: 100% !important; }
 #rpc06_overlay .np-menu { display: flex !important; justify-content: space-between !important; padding: 4px 8px !important; background: #ece9d8 !important; border-bottom: 1px solid #aca899 !important; font-size: 11px !important; }
 #rpc06_overlay .np-area { flex: 1 !important; width: 100% !important; border: 0 !important; outline: none !important; resize: none !important; padding: 10px !important; background: #fff !important; color: #111 !important; font-family: "Courier New", monospace !important; font-size: 12.5px !important; line-height: 1.45 !important; }
 
-#rpc06_overlay .cp-wrap { padding: 12px !important; display: flex !important; flex-direction: column !important; gap: 11px !important; font-size: 11.5px !important; }
+#rpc06_overlay .cp-wrap { padding: 12px !important; display: flex !important; flex-direction: column !important; gap: 10px !important; font-size: 11.5px !important; }
 #rpc06_overlay .cp-group { background: #fff !important; border: 1px solid #b5b2a4 !important; border-radius: 4px !important; padding: 10px !important; display: flex !important; flex-direction: column !important; gap: 8px !important; }
 #rpc06_overlay .cp-title { font-weight: 800 !important; font-size: 11.5px !important; color: #003399 !important; border-bottom: 1px solid #e5e5e5 !important; padding-bottom: 4px !important; }
 #rpc06_overlay .cp-select { width: 100% !important; padding: 5px 6px !important; border: 1px solid #7f9db9 !important; background: #fff !important; color: #111 !important; font-size: 11.5px !important; }
 #rpc06_overlay .cp-row { display: flex !important; gap: 6px !important; flex-wrap: wrap !important; align-items: center !important; }
 #rpc06_overlay .cp-err { padding: 7px 9px !important; background: #fee2e2 !important; border: 1px solid #ef4444 !important; color: #991b1b !important; font-size: 11px !important; }
 
-/* ---------- XP Taskbar & Start Menu ---------- */
 #rpc06_overlay .pc-taskbar { height: 36px !important; flex: none !important; display: flex !important; align-items: center !important; justify-content: space-between !important; background: linear-gradient(180deg, #3168d5 0%, #245edb 12%, #1941a5 100%) !important; border-top: 1px solid #5ea0ff !important; padding-right: 10px !important; color: #fff !important; position: relative !important; z-index: 10 !important; }
-#rpc06_overlay .pc-start { height: 100% !important; padding: 0 14px 0 10px !important; border: 0 !important; border-radius: 0 12px 12px 0 !important; background: linear-gradient(180deg, #52b747 0%, #3a9630 50%, #2b7b23 100%) !important; color: #fff !important; font-family: Tahoma, sans-serif !important; font-size: 13px !important; font-weight: 800 !important; font-style: italic !important; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5) !important; cursor: pointer !important; display: flex !important; align-items: center !important; gap: 5px !important; }
+#rpc06_overlay .pc-start { height: 100% !important; padding: 0 14px 0 10px !important; border: 0 !important; border-radius: 0 12px 12px 0 !important; background: linear-gradient(180deg, #52b747, #2b7b23) !important; color: #fff !important; font-family: Tahoma, sans-serif !important; font-size: 13px !important; font-weight: 800 !important; font-style: italic !important; cursor: pointer !important; display: flex !important; align-items: center !important; gap: 5px !important; }
 #rpc06_overlay .pc-task-mid { flex: 1 !important; display: flex !important; align-items: center !important; gap: 5px !important; padding: 0 8px !important; min-width: 0 !important; }
-#rpc06_overlay .pc-task-item { padding: 4px 10px !important; border-radius: 3px !important; border: 1px solid rgba(255, 255, 255, 0.25) !important; background: rgba(255, 255, 255, 0.16) !important; color: #fff !important; font-size: 11px !important; font-weight: 700 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; cursor: pointer !important; }
-#rpc06_overlay .pc-tray { display: flex !important; align-items: center !important; gap: 8px !important; font-size: 11px !important; font-weight: 700 !important; padding-left: 8px !important; border-left: 1px solid rgba(255, 255, 255, 0.22) !important; }
-#rpc06_overlay .pc-power { background: linear-gradient(180deg, #f07b63 0%, #c9331a 100%) !important; border: 1px solid #fff !important; color: #fff !important; border-radius: 3px !important; padding: 2px 7px !important; font-size: 10.5px !important; font-weight: 800 !important; cursor: pointer !important; }
-
-#rpc06_overlay .pc-start-menu { position: absolute !important; left: 4px !important; bottom: 40px !important; width: 215px !important; border-radius: 8px 8px 0 0 !important; border: 2px solid #0054e3 !important; background: #fff !important; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55) !important; overflow: hidden !important; z-index: 20 !important; opacity: 0 !important; transform: translateY(8px) !important; pointer-events: none !important; transition: opacity 0.16s ease, transform 0.18s ease !important; }
+#rpc06_overlay .pc-task-item { padding: 4px 10px !important; border-radius: 3px !important; border: 1px solid rgba(255,255,255,0.25) !important; background: rgba(255,255,255,0.16) !important; color: #fff !important; font-size: 11px !important; font-weight: 700 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; cursor: pointer !important; }
+#rpc06_overlay .pc-tray { display: flex !important; align-items: center !important; gap: 8px !important; font-size: 11px !important; font-weight: 700 !important; padding-left: 8px !important; border-left: 1px solid rgba(255,255,255,0.22) !important; }
+#rpc06_overlay .pc-power { background: linear-gradient(180deg, #f07b63, #c9331a) !important; border: 1px solid #fff !important; color: #fff !important; border-radius: 3px !important; padding: 2px 7px !important; font-size: 10.5px !important; font-weight: 800 !important; cursor: pointer !important; }
+#rpc06_overlay .pc-start-menu { position: absolute !important; left: 4px !important; bottom: 40px !important; width: 210px !important; border-radius: 8px 8px 0 0 !important; border: 2px solid #0054e3 !important; background: #fff !important; box-shadow: 0 10px 24px rgba(0,0,0,0.5) !important; overflow: hidden !important; z-index: 20 !important; opacity: 0 !important; transform: translateY(8px) !important; pointer-events: none !important; transition: opacity 0.15s ease, transform 0.16s ease !important; }
 #rpc06_overlay .pc-start-menu.open { opacity: 1 !important; transform: translateY(0) !important; pointer-events: auto !important; }
-#rpc06_overlay .pc-sm-head { padding: 9px 10px !important; background: linear-gradient(180deg, #245edb, #1941a5) !important; color: #fff !important; font-weight: 800 !important; font-size: 12px !important; }
+#rpc06_overlay .pc-sm-head { padding: 8px 10px !important; background: linear-gradient(180deg, #245edb, #1941a5) !important; color: #fff !important; font-weight: 800 !important; font-size: 12px !important; }
 #rpc06_overlay .pc-sm-list { display: flex !important; flex-direction: column !important; padding: 4px !important; }
 #rpc06_overlay .pc-sm-item { text-align: left !important; border: 0 !important; background: transparent !important; color: #111 !important; padding: 7px 8px !important; border-radius: 4px !important; font-size: 11.5px !important; font-weight: 700 !important; cursor: pointer !important; }
 #rpc06_overlay .pc-sm-item:hover { background: #316ac5 !important; color: #fff !important; }
@@ -811,7 +466,7 @@ function formatClock(): string {
 function formatStamp(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
-function compressImage(file: File, maxDim = 640, quality = 0.74): Promise<string> {
+function compressImage(file: File, maxDim = 540, quality = 0.72): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read image'));
@@ -875,7 +530,7 @@ export function setup(ctx: any) {
     });
   }
 
-  // ---------- Native Composer Action (ZERO Sidebar Tabs!) ----------
+  // Native Composer Action (Zero Sidebar Tabs)
   let composerAction: any = null;
   let unsubActionClick: (() => void) | null = null;
   if (typeof ctx.ui?.registerInputBarAction === 'function') {
@@ -889,7 +544,7 @@ export function setup(ctx: any) {
     if (typeof u === 'function') unsubActionClick = u;
   }
 
-  // ---------- Circular PC-Icon-Only Floating Pill ----------
+  // Circular PC-Icon-Only Floating Pill
   document.getElementById('rpc06_pill')?.remove();
   const pill = document.createElement('button');
   pill.id = 'rpc06_pill';
@@ -933,7 +588,7 @@ export function setup(ctx: any) {
   pill.addEventListener('pointercancel', () => { drag = null; });
   pill.addEventListener('click', () => { if (!moved) openPC(); });
 
-  // ---------- 2006 MSN/AIM In-Chat Notification Toast ----------
+  // 2006 MSN/AIM In-Chat Notification Toast
   document.getElementById('rpc06_toast')?.remove();
   const toastEl = document.createElement('div');
   toastEl.id = 'rpc06_toast';
@@ -960,7 +615,7 @@ export function setup(ctx: any) {
     toastEl.classList.add('show');
     audio.playChime();
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 6500);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 6000);
   }
 
   toastEl.addEventListener('click', (e) => {
@@ -973,7 +628,7 @@ export function setup(ctx: any) {
     }
   });
 
-  // ---------- App State ----------
+  // App State
   let isOpen = false;
   let activeApp: AppId = 'desktop';
   let msTab: MySpaceTab = 'bot';
@@ -1010,7 +665,7 @@ export function setup(ctx: any) {
   let eightBallText = 'Ask a question & tap Shake!';
   let notesSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // ---------- Persistent Monitor Shell (Window stays mounted for smooth transitions!) ----------
+  // Persistent Monitor Shell
   document.getElementById('rpc06_overlay')?.remove();
   const overlay = document.createElement('div');
   overlay.id = 'rpc06_overlay';
@@ -1079,7 +734,7 @@ export function setup(ctx: any) {
   const taskMidEl = overlay.querySelector('#pc_task_mid') as HTMLElement;
   const clockEl = overlay.querySelector('#pc_clock') as HTMLElement;
 
-  const clockTimer = setInterval(() => { clockEl.textContent = formatClock(); }, 15_000);
+  let clockTimer: ReturnType<typeof setInterval> | null = null;
 
   overlay.addEventListener('click', (e) => { if (e.target === overlay) closePC(); });
   const onKeyDown = (e: KeyboardEvent) => {
@@ -1100,7 +755,7 @@ export function setup(ctx: any) {
     shellEl.classList.remove('nudged');
     void shellEl.offsetWidth;
     shellEl.classList.add('nudged');
-    setTimeout(() => shellEl.classList.remove('nudged'), 460);
+    setTimeout(() => shellEl.classList.remove('nudged'), 420);
   }
 
   function getCustomMsBg(target: 'bot' | 'my'): string {
@@ -1109,26 +764,15 @@ export function setup(ctx: any) {
   }
 
   function getActiveFriends(target: 'bot' | 'my' | 'group'): any[] {
-    if (target === 'group') {
-      return Array.isArray(data.groupMembers)
-        ? data.groupMembers
-        : info?.defaultMyFriends || [];
-    }
-    if (target === 'my') {
-      return Array.isArray(data.myTopFriends) ? data.myTopFriends : (info?.defaultMyFriends || []);
-    }
+    if (target === 'group') return Array.isArray(data.groupMembers) ? data.groupMembers : (info?.defaultMyFriends || []);
+    if (target === 'my') return Array.isArray(data.myTopFriends) ? data.myTopFriends : (info?.defaultMyFriends || []);
     return Array.isArray(data.botTopFriends) ? data.botTopFriends : (info?.defaultBotFriends || []);
   }
 
   function playProfileTrack(title: string, artist: string, url?: string) {
-    if (audio.playing) {
-      audio.stop();
-      renderWindow(true);
-      return;
-    }
-    if (url) {
-      audio.play({ title, artist, len: '∞', url });
-    } else {
+    if (audio.playing) { audio.stop(); renderWindow(true); return; }
+    if (url) audio.play({ title, artist, len: '∞', url });
+    else if (tracks.length) {
       const match = tracks.find((t) => t.title.toLowerCase().includes(title.toLowerCase().slice(0, 8))) || tracks[winampIdx] || tracks[0];
       audio.play(match);
     }
@@ -1146,27 +790,18 @@ export function setup(ctx: any) {
           <b>🎨 Customize ${target === 'my' ? 'My' : `${esc(info?.characterName || 'Bot')}'s`} MySpace</b>
           <button type="button" class="xp-btn" data-ms-panel="">Done</button>
         </div>
-
         <div>
           <div style="font-size:10px;font-weight:700;margin-bottom:4px;">Layout Theme (10 Presets)</div>
           <div class="ms-chip-row">
             ${MS_THEMES.map((t) => `<button type="button" class="ms-chip${decor.theme === t.id ? ' on' : ''}" data-decor-theme="${t.id}" data-target="${target}">${t.label}</button>`).join('')}
           </div>
         </div>
-
         <div class="cp-row">
-          <label style="display:flex;align-items:center;gap:4px;font-size:10px;font-weight:700;">
-            Accent
-            <input type="color" class="ms-color-inp" id="ms_accent_col" data-target="${target}" value="${decor.accentColor || '#6698cb'}" />
-          </label>
-          <label style="display:flex;align-items:center;gap:4px;font-size:10px;font-weight:700;">
-            Card
-            <input type="color" class="ms-color-inp" id="ms_card_col" data-target="${target}" value="${decor.cardColor || '#ffffff'}" />
-          </label>
+          <label style="display:flex;align-items:center;gap:4px;font-size:10px;font-weight:700;">Accent <input type="color" class="ms-color-inp" id="ms_accent_col" data-target="${target}" value="${decor.accentColor || '#6698cb'}" /></label>
+          <label style="display:flex;align-items:center;gap:4px;font-size:10px;font-weight:700;">Card <input type="color" class="ms-color-inp" id="ms_card_col" data-target="${target}" value="${decor.cardColor || '#ffffff'}" /></label>
           ${(decor.accentColor || decor.cardColor) ? `<button type="button" class="xp-btn" data-reset-colors="${target}">Reset Colors</button>` : ''}
           <button type="button" class="ms-chip${decor.sparkles ? ' on' : ''}" data-toggle-sparkles="${target}">✨ Sparkles ${decor.sparkles ? 'ON' : 'OFF'}</button>
         </div>
-
         <div>
           <div style="font-size:10px;font-weight:700;margin-bottom:4px;">Font & Border Style</div>
           <div class="ms-chip-row" style="margin-bottom:5px;">
@@ -1176,36 +811,20 @@ export function setup(ctx: any) {
             ${MS_BORDERS.map((b) => `<button type="button" class="ms-chip${(decor.borderStyle || 'solid') === b.id ? ' on' : ''}" data-decor-border="${b.id}" data-target="${target}">${b.label}</button>`).join('')}
           </div>
         </div>
-
-        <div>
-          <div style="font-size:10px;font-weight:700;margin-bottom:4px;">Custom Background Image</div>
-          <div class="cp-row">
-            <label class="xp-btn" style="cursor:pointer;">Upload BG <input type="file" id="ms_bg_upload" data-target="${target}" accept="image/*" style="display:none;" /></label>
-            ${hasBg ? `<button type="button" class="xp-btn" data-clear-msbg="${target}">Reset BG</button>` : ''}
-          </div>
+        <div class="cp-row">
+          <label class="xp-btn" style="cursor:pointer;">Upload BG <input type="file" id="ms_bg_upload" data-target="${target}" accept="image/*" style="display:none;" /></label>
+          ${hasBg ? `<button type="button" class="xp-btn" data-clear-msbg="${target}">Reset BG</button>` : ''}
         </div>
-
-        <div>
-          <div style="font-size:10px;font-weight:700;margin-bottom:4px;">Top Marquee / Glitter Banner</div>
-          <div class="ms-post-row">
-            <input type="text" class="ms-input" id="ms_marquee_inp" maxlength="120" value="${esc(decor.marquee || '')}" placeholder="e.g. ★ welcome 2 my page ★" />
-            <button type="button" class="xp-btn blue" data-save-marquee="${target}">Save</button>
-          </div>
+        <div class="ms-post-row">
+          <input type="text" class="ms-input" id="ms_marquee_inp" maxlength="120" value="${esc(decor.marquee || '')}" placeholder="Top Marquee (e.g. ★ welcome 2 my page ★)" />
+          <button type="button" class="xp-btn blue" data-save-marquee="${target}">Save</button>
         </div>
-
-        <div>
-          <div style="font-size:10px;font-weight:700;margin-bottom:4px;">2006 Blinkies / Stamps</div>
-          <div class="ms-chip-row">
-            ${BLINKIES.map((b) => `<button type="button" class="ms-chip${activeBlinkies.has(b.id) ? ' on' : ''}" data-toggle-blinkie="${b.id}" data-target="${target}">${b.text}</button>`).join('')}
-          </div>
+        <div class="ms-chip-row">
+          ${BLINKIES.map((b) => `<button type="button" class="ms-chip${activeBlinkies.has(b.id) ? ' on' : ''}" data-toggle-blinkie="${b.id}" data-target="${target}">${b.text}</button>`).join('')}
         </div>
-
-        <div>
-          <div style="font-size:10px;font-weight:700;margin-bottom:4px;">Custom CSS (True 2006 MySpace Style!)</div>
-          <div class="ms-post-row">
-            <input type="text" class="ms-input" id="ms_css_inp" maxlength="600" value="${esc(decor.customCss || '')}" placeholder="e.g. .ms-name { text-shadow: 0 0 8px #f472b6; }" />
-            <button type="button" class="xp-btn blue" data-save-css="${target}">Apply</button>
-          </div>
+        <div class="ms-post-row">
+          <input type="text" class="ms-input" id="ms_css_inp" maxlength="600" value="${esc(decor.customCss || '')}" placeholder="Custom CSS (e.g. .ms-name { color: hotpink; })" />
+          <button type="button" class="xp-btn blue" data-save-css="${target}">Apply</button>
         </div>
       </div>
     `;
@@ -1234,7 +853,7 @@ export function setup(ctx: any) {
         </div>
         ${lib.length ? `
           <div>
-            <div style="font-size:10px;font-weight:700;margin-bottom:4px;">Add ANY Character from Your Lumiverse Library</div>
+            <div style="font-size:10px;font-weight:700;margin-bottom:4px;">Add ANY Character from Your Library</div>
             <div class="ms-chip-row" style="max-height:110px;overflow-y:auto;">
               ${lib.slice(0, 40).map((c: any) => `<button type="button" class="ms-chip" data-add-lib-fr="${esc(c.id)}" data-target="${target}">+ ${esc(c.name)}</button>`).join('')}
             </div>
@@ -1247,8 +866,7 @@ export function setup(ctx: any) {
   function renderBlinkiesRow(decor: any): string {
     const ids = Array.isArray(decor?.blinkies) ? decor.blinkies : [];
     const items = BLINKIES.filter((b) => ids.includes(b.id));
-    if (!items.length) return '';
-    return `<div class="ms-blinkies">${items.map((b) => `<span class="ms-blinkie" style="background:${b.bg};color:${b.color};">${b.text}</span>`).join('')}</div>`;
+    return items.length ? `<div class="ms-blinkies">${items.map((b) => `<span class="ms-blinkie" style="background:${b.bg};color:${b.color};">${b.text}</span>`).join('')}</div>` : '';
   }
 
   function renderFriendsGrid(target: 'bot' | 'my'): string {
@@ -1256,9 +874,7 @@ export function setup(ctx: any) {
     if (!friends.length) return `<div style="color:var(--ms-muted);font-style:italic;">No Top Friends set yet. Tap Edit above!</div>`;
     return `<div class="ms-friends">${friends.map((f: any) => `
       <div class="ms-friend">
-        ${f.imageId
-          ? `<img src="/api/v1/images/${encodeURIComponent(f.imageId)}" alt="" loading="lazy" />`
-          : `<div class="ms-fr-ph">${esc(f.emoji || f.name.slice(0, 1).toUpperCase())}</div>`}
+        ${f.imageId ? `<img src="/api/v1/images/${encodeURIComponent(f.imageId)}" alt="" loading="lazy" />` : `<div class="ms-fr-ph">${esc(f.emoji || f.name.slice(0, 1).toUpperCase())}</div>`}
         <span>${esc(f.name)}</span>
       </div>
     `).join('')}</div>`;
@@ -1267,15 +883,9 @@ export function setup(ctx: any) {
   function buildMsCustomStyle(decor: any, customBg: string): string {
     const rules: string[] = [];
     if (customBg) rules.push(`background-image:url('${customBg}') !important;`);
-    if (decor?.accentColor) {
-      rules.push(`--ms-head1-bg:${decor.accentColor};--ms-card-border:${decor.accentColor};--ms-link:${decor.accentColor};`);
-    }
-    if (decor?.cardColor) {
-      rules.push(`--ms-card:${decor.cardColor};`);
-    }
-    if (decor?.borderStyle) {
-      rules.push(`--ms-bstyle:${decor.borderStyle};`);
-    }
+    if (decor?.accentColor) rules.push(`--ms-head1-bg:${decor.accentColor};--ms-card-border:${decor.accentColor};--ms-link:${decor.accentColor};`);
+    if (decor?.cardColor) rules.push(`--ms-card:${decor.cardColor};`);
+    if (decor?.borderStyle) rules.push(`--ms-bstyle:${decor.borderStyle};`);
     return rules.length ? `style="${rules.join('')}"` : '';
   }
 
@@ -1314,7 +924,7 @@ export function setup(ctx: any) {
             <b>In room:</b> ${esc(myName)}${members.length ? `, ${esc(members.map((m: any) => m.name).join(', '))}` : ''}
           </div>
           ${errText ? `<div class="cp-err" style="margin:6px;">${esc(errText)}</div>` : ''}
-          <div class="im-log" id="gc_log" style="min-height:260px;max-height:46dvh;">${linesHtml}</div>
+          <div class="im-log" id="gc_log" style="min-height:250px;max-height:46dvh;">${linesHtml}</div>
           <div class="im-bar">
             <input type="text" class="ms-input" id="gc_input" maxlength="320" placeholder="Drop a message in the group chat…" ${!currentChatId ? 'disabled' : ''} />
             <button type="button" class="xp-btn blue" data-act="sendGroup" ${busy || !currentChatId ? 'disabled' : ''}>${busy ? '…' : 'Send'}</button>
@@ -1538,7 +1148,7 @@ export function setup(ctx: any) {
             ? `<div class="im-line im-nudge-line">— ${esc(m.sender)} just sent a Nudge! —</div>`
             : `<div class="im-line"><span class="im-sender ${m.isUser ? 'u' : 'c'}">${esc(m.sender)}:</span>${esc(m.text)}${m.fromChat ? `<span class="im-sync-tag">from chat</span>` : ''}</div>`
         ).join('')
-      : `<div style="color:#666;font-style:italic;font-size:11.5px;">Start an instant message chat with ${esc(charName)}—or turn on <b>2-Way Chat Sync</b> so you can reply either here OR straight in the Lumiverse chat!</div>`;
+      : `<div style="color:#666;font-style:italic;font-size:11.5px;">Start an IM chat with ${esc(charName)}—turn on <b>2-Way Sync</b> so texts appear as cute retro AIM/MSN cards in your main chat!</div>`;
 
     return `
       <div class="im-wrap">
@@ -1564,9 +1174,9 @@ export function setup(ctx: any) {
     return `
       <div class="wa-wrap${audio.playing ? ' playing' : ''}">
         <div class="wa-lcd">
-          <div style="font-size:10px;opacity:0.75;">WINAMP 5.2 · ${cur?.url ? 'CUSTOM AUDIO' : 'SYNTH ENGINE'} · REAL AUDIO</div>
+          <div style="font-size:10px;opacity:0.75;">WINAMP 5.2 · ${cur?.url ? 'CUSTOM AUDIO' : 'SYNTH ENGINE'}</div>
           <div style="font-size:12.5px;font-weight:800;color:#fff;">♪ ${cur ? `${esc(cur.title)} — ${esc(cur.artist)}` : 'Playlist empty — upload an MP3!'}</div>
-          <div class="wa-eq">${Array.from({ length: 14 }, (_, i) => `<i style="animation-delay:${(i * 0.08).toFixed(2)}s"></i>`).join('')}</div>
+          <div class="wa-eq">${Array.from({ length: 12 }, (_, i) => `<i style="animation-delay:${(i * 0.08).toFixed(2)}s"></i>`).join('')}</div>
           <div class="wa-vol">
             <span>🔊 Vol</span>
             <input type="range" id="wa_vol" min="0" max="100" value="${Math.round(audio.volume * 100)}" />
@@ -1580,10 +1190,7 @@ export function setup(ctx: any) {
             <button type="button" class="xp-btn" data-wa-pin="bot" ${!currentChatId || !cur ? 'disabled' : ''}>Set Bot Song</button>
           </div>
           <div class="cp-row" style="margin-top:4px;">
-            <label class="xp-btn" style="cursor:pointer;">
-              📁 Upload MP3 / Audio
-              <input type="file" id="wa_file" accept="audio/*" style="display:none;" />
-            </label>
+            <label class="xp-btn" style="cursor:pointer;">📁 Upload MP3 / Audio <input type="file" id="wa_file" accept="audio/*" style="display:none;" /></label>
             ${tracks.length < DEFAULT_TRACKS.length ? `<button type="button" class="xp-btn" data-wa="reset">↺ Restore Defaults</button>` : ''}
           </div>
         </div>
@@ -1652,51 +1259,37 @@ export function setup(ctx: any) {
           <div class="cp-title">🌐 Connection Profile (AI Model)</div>
           ${connOpts}
         </div>
-
         <div class="cp-group">
           <div class="cp-title">🖼️ Desktop Wallpaper</div>
-          <div class="cp-row">
-            ${wps.map((w) => `<button type="button" class="xp-btn ${settings.wallpaper === w.id ? 'blue' : ''}" data-wp-pick="${w.id}">${w.label}</button>`).join('')}
-          </div>
+          <div class="cp-row">${wps.map((w) => `<button type="button" class="xp-btn ${settings.wallpaper === w.id ? 'blue' : ''}" data-wp-pick="${w.id}">${w.label}</button>`).join('')}</div>
           <div class="cp-row">
             <label class="xp-btn pink" style="cursor:pointer;">📁 Upload Custom Wallpaper <input type="file" id="cp_wp_upload" accept="image/*" style="display:none;" /></label>
             ${customWallpaperUrl ? `<button type="button" class="xp-btn" data-act="clearWp">Reset Custom</button>` : ''}
           </div>
         </div>
-
         <div class="cp-group">
           <div class="cp-title">💬 2006 Vibe & Notifications</div>
           <div class="cp-row">
             <button type="button" class="xp-btn ${settings.slangMode === 'y2k' ? 'blue' : ''}" data-slang="y2k">Authentic '06 Slang</button>
             <button type="button" class="xp-btn ${settings.slangMode === 'natural' ? 'blue' : ''}" data-slang="natural">Natural In-Character</button>
-            <button type="button" class="xp-btn ${settings.imToastEnabled ? 'blue' : ''}" data-act="toggleToast">
-              ${settings.imToastEnabled ? '🔔 In-Chat Toasts: ON' : '🔕 In-Chat Toasts: OFF'}
-            </button>
+            <button type="button" class="xp-btn ${settings.imToastEnabled ? 'blue' : ''}" data-act="toggleToast">${settings.imToastEnabled ? '🔔 In-Chat Toasts: ON' : '🔕 In-Chat Toasts: OFF'}</button>
           </div>
         </div>
-
         <div class="cp-group">
-          <div class="cp-title">📌 Chat Sync & Prompt Injection</div>
+          <div class="cp-title">📌 Cute HTML Chat Sync & MySpace Injection</div>
           <div style="color:#444;line-height:1.4;">
-            <b>2-Way Chat Sync</b> mirrors Messenger texts into your main chat so you can reply either from Messenger OR straight from the chat box (with MSN pop-up notifications!).
+            <b>2-Way Chat Sync</b> displays Messenger texts as cute retro AIM/MSN HTML bubbles right inside your main chat so you can reply from either place!
           </div>
           <div class="cp-row">
-            <button type="button" class="xp-btn ${data.chatSyncEnabled ? 'blue' : ''}" data-act="toggleChatSync" ${!currentChatId ? 'disabled' : ''}>
-              ${data.chatSyncEnabled ? '🔗 2-Way Chat Sync: ON' : '🔗 2-Way Chat Sync: OFF'}
-            </button>
-            <button type="button" class="xp-btn ${data.injectEnabled ? 'blue' : ''}" data-act="toggleInject" ${!currentChatId ? 'disabled' : ''}>
-              ${data.injectEnabled ? '📌 MySpace Injection: ON' : '📌 MySpace Injection: OFF'}
-            </button>
+            <button type="button" class="xp-btn ${data.chatSyncEnabled ? 'blue' : ''}" data-act="toggleChatSync" ${!currentChatId ? 'disabled' : ''}>${data.chatSyncEnabled ? '🔗 2-Way Chat Sync: ON' : '🔗 2-Way Chat Sync: OFF'}</button>
+            <button type="button" class="xp-btn ${data.injectEnabled ? 'blue' : ''}" data-act="toggleInject" ${!currentChatId ? 'disabled' : ''}>${data.injectEnabled ? '📌 MySpace Injection: ON' : '📌 MySpace Injection: OFF'}</button>
             <button type="button" class="xp-btn" data-act="clearIm" ${!currentChatId ? 'disabled' : ''}>Clear IM</button>
           </div>
         </div>
-
         <div class="cp-group">
           <div class="cp-title">🖥️ Floating PC Icon</div>
           <div class="cp-row">
-            <button type="button" class="xp-btn ${!pillHidden ? 'blue' : ''}" data-act="togglePill">
-              ${pillHidden ? 'Show Circular PC Icon' : 'Hide Circular PC Icon'}
-            </button>
+            <button type="button" class="xp-btn ${!pillHidden ? 'blue' : ''}" data-act="togglePill">${pillHidden ? 'Show Circular PC Icon' : 'Hide Circular PC Icon'}</button>
           </div>
         </div>
       </div>
@@ -1705,9 +1298,7 @@ export function setup(ctx: any) {
 
   function applyWallpaper() {
     screenEl.dataset.wp = settings.wallpaper;
-    screenEl.style.backgroundImage = settings.wallpaper === 'custom' && customWallpaperUrl
-      ? `url('${customWallpaperUrl}')`
-      : '';
+    screenEl.style.backgroundImage = settings.wallpaper === 'custom' && customWallpaperUrl ? `url('${customWallpaperUrl}')` : '';
   }
 
   function renderWindow(preserveScroll = true) {
@@ -1726,31 +1317,24 @@ export function setup(ctx: any) {
     }
 
     const prevScroll = preserveScroll ? winBodyEl.scrollTop : 0;
-
     const titles: Record<Exclude<AppId, 'desktop'>, string> = {
-      myspace: `🌐 MySpace.com — Internet Explorer`,
+      myspace: '🌐 MySpace.com — Internet Explorer',
       messenger: `💬 Messenger — ${info?.characterName || 'Buddy'}`,
-      winamp: `🎵 Winamp '06`,
-      eightball: `🎱 Magic 8-Ball`,
-      notepad: `📝 Notepad`,
-      control: `⚙️ Control Panel`,
+      winamp: "🎵 Winamp '06",
+      eightball: '🎱 Magic 8-Ball',
+      notepad: '📝 Notepad',
+      control: '⚙️ Control Panel',
     };
     winTitleEl.textContent = titles[activeApp];
 
-    const bodyHtml =
-      activeApp === 'myspace'
-        ? renderMySpaceHtml()
-        : activeApp === 'messenger'
-          ? renderMessengerHtml()
-          : activeApp === 'winamp'
-            ? renderWinampHtml()
-            : activeApp === 'eightball'
-              ? renderEightBallHtml()
-              : activeApp === 'notepad'
-                ? renderNotepadHtml()
-                : renderControlPanelHtml();
+    winBodyEl.innerHTML =
+      activeApp === 'myspace' ? renderMySpaceHtml()
+      : activeApp === 'messenger' ? renderMessengerHtml()
+      : activeApp === 'winamp' ? renderWinampHtml()
+      : activeApp === 'eightball' ? renderEightBallHtml()
+      : activeApp === 'notepad' ? renderNotepadHtml()
+      : renderControlPanelHtml();
 
-    winBodyEl.innerHTML = bodyHtml;
     winEl.classList.add('open');
 
     const shortLbl: Record<Exclude<AppId, 'desktop'>, string> = {
@@ -1769,10 +1353,8 @@ export function setup(ctx: any) {
     } else if (activeApp === 'myspace' && msTab === 'group') {
       const log = winBodyEl.querySelector('#gc_log');
       if (log) log.scrollTop = log.scrollHeight;
-    } else if (preserveScroll) {
-      winBodyEl.scrollTop = prevScroll;
     } else {
-      winBodyEl.scrollTop = 0;
+      winBodyEl.scrollTop = preserveScroll ? prevScroll : 0;
     }
   }
 
@@ -1780,8 +1362,7 @@ export function setup(ctx: any) {
     if (!currentChatId) return;
     const prev = target === 'my' ? (data.myDecor || {}) : (data.botDecor || {});
     const next = { ...prev, ...patch };
-    if (target === 'my') data.myDecor = next;
-    else data.botDecor = next;
+    if (target === 'my') data.myDecor = next; else data.botDecor = next;
     renderWindow(true);
     const res = await rpc('rpc06_save_decor', { chatId: currentChatId, target, decor: next }).catch(() => null);
     if (res?.data) data = res.data;
@@ -1812,13 +1393,15 @@ export function setup(ctx: any) {
     } catch (err: any) {
       errText = err?.message || String(err);
     }
-    renderWindow(true);
+    if (isOpen) renderWindow(true);
   }
 
   function openPC() {
     isOpen = true;
     startMenuOpen = false;
     toastEl.classList.remove('show');
+    clockEl.textContent = formatClock();
+    if (!clockTimer) clockTimer = setInterval(() => { clockEl.textContent = formatClock(); }, 30_000);
     overlay.classList.add('open');
     renderWindow(false);
     void loadPC();
@@ -1828,38 +1411,21 @@ export function setup(ctx: any) {
     isOpen = false;
     startMenuOpen = false;
     audio.stop();
+    if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
     overlay.classList.remove('open');
   }
 
-  // ---------- Event Delegation ----------
   overlay.addEventListener('click', async (e) => {
     const target = e.target as HTMLElement;
 
     const openBtn = target?.closest?.('[data-open]') as HTMLElement | null;
-    if (openBtn) {
-      activeApp = openBtn.dataset.open as AppId;
-      startMenuOpen = false;
-      msPanel = '';
-      errText = '';
-      renderWindow(false);
-      return;
-    }
+    if (openBtn) { activeApp = openBtn.dataset.open as AppId; startMenuOpen = false; msPanel = ''; errText = ''; renderWindow(false); return; }
 
     const msTabBtn = target?.closest?.('[data-ms-tab]') as HTMLElement | null;
-    if (msTabBtn) {
-      msTab = msTabBtn.dataset.msTab as MySpaceTab;
-      msPanel = '';
-      errText = '';
-      renderWindow(false);
-      return;
-    }
+    if (msTabBtn) { msTab = msTabBtn.dataset.msTab as MySpaceTab; msPanel = ''; errText = ''; renderWindow(false); return; }
 
     const panelBtn = target?.closest?.('[data-ms-panel]') as HTMLElement | null;
-    if (panelBtn) {
-      msPanel = (panelBtn.dataset.msPanel || '') as any;
-      renderWindow(true);
-      return;
-    }
+    if (panelBtn) { msPanel = (panelBtn.dataset.msPanel || '') as any; renderWindow(true); return; }
 
     const playProfBtn = target?.closest?.('[data-play-prof]') as HTMLElement | null;
     if (playProfBtn) {
@@ -1869,54 +1435,35 @@ export function setup(ctx: any) {
     }
 
     const decorThemeBtn = target?.closest?.('[data-decor-theme]') as HTMLElement | null;
-    if (decorThemeBtn) {
-      const tgt = decorThemeBtn.dataset.target === 'my' ? 'my' : 'bot';
-      await saveDecor(tgt, { theme: decorThemeBtn.dataset.decorTheme });
-      return;
-    }
+    if (decorThemeBtn) { await saveDecor(decorThemeBtn.dataset.target === 'my' ? 'my' : 'bot', { theme: decorThemeBtn.dataset.decorTheme }); return; }
 
     const decorFontBtn = target?.closest?.('[data-decor-font]') as HTMLElement | null;
-    if (decorFontBtn) {
-      const tgt = decorFontBtn.dataset.target === 'my' ? 'my' : 'bot';
-      await saveDecor(tgt, { font: decorFontBtn.dataset.decorFont });
-      return;
-    }
+    if (decorFontBtn) { await saveDecor(decorFontBtn.dataset.target === 'my' ? 'my' : 'bot', { font: decorFontBtn.dataset.decorFont }); return; }
 
     const decorBorderBtn = target?.closest?.('[data-decor-border]') as HTMLElement | null;
-    if (decorBorderBtn) {
-      const tgt = decorBorderBtn.dataset.target === 'my' ? 'my' : 'bot';
-      await saveDecor(tgt, { borderStyle: decorBorderBtn.dataset.decorBorder });
-      return;
-    }
+    if (decorBorderBtn) { await saveDecor(decorBorderBtn.dataset.target === 'my' ? 'my' : 'bot', { borderStyle: decorBorderBtn.dataset.decorBorder }); return; }
 
     const sparkBtn = target?.closest?.('[data-toggle-sparkles]') as HTMLElement | null;
     if (sparkBtn) {
       const tgt = sparkBtn.dataset.toggleSparkles === 'my' ? 'my' : 'bot';
-      const cur = Boolean((tgt === 'my' ? data.myDecor : data.botDecor)?.sparkles);
-      await saveDecor(tgt, { sparkles: !cur });
+      await saveDecor(tgt, { sparkles: !Boolean((tgt === 'my' ? data.myDecor : data.botDecor)?.sparkles) });
       return;
     }
 
     const resetColBtn = target?.closest?.('[data-reset-colors]') as HTMLElement | null;
-    if (resetColBtn) {
-      const tgt = resetColBtn.dataset.resetColors === 'my' ? 'my' : 'bot';
-      await saveDecor(tgt, { accentColor: '', cardColor: '' });
-      return;
-    }
+    if (resetColBtn) { await saveDecor(resetColBtn.dataset.resetColors === 'my' ? 'my' : 'bot', { accentColor: '', cardColor: '' }); return; }
 
     const saveMarqBtn = target?.closest?.('[data-save-marquee]') as HTMLElement | null;
     if (saveMarqBtn) {
-      const tgt = saveMarqBtn.dataset.saveMarquee === 'my' ? 'my' : 'bot';
       const inp = winBodyEl.querySelector('#ms_marquee_inp') as HTMLInputElement | null;
-      await saveDecor(tgt, { marquee: inp?.value?.trim() || '' });
+      await saveDecor(saveMarqBtn.dataset.saveMarquee === 'my' ? 'my' : 'bot', { marquee: inp?.value?.trim() || '' });
       return;
     }
 
     const saveCssBtn = target?.closest?.('[data-save-css]') as HTMLElement | null;
     if (saveCssBtn) {
-      const tgt = saveCssBtn.dataset.saveCss === 'my' ? 'my' : 'bot';
       const inp = winBodyEl.querySelector('#ms_css_inp') as HTMLInputElement | null;
-      await saveDecor(tgt, { customCss: inp?.value?.trim() || '' });
+      await saveDecor(saveCssBtn.dataset.saveCss === 'my' ? 'my' : 'bot', { customCss: inp?.value?.trim() || '' });
       return;
     }
 
@@ -1924,18 +1471,14 @@ export function setup(ctx: any) {
     if (blinkBtn) {
       const tgt = blinkBtn.dataset.target === 'my' ? 'my' : 'bot';
       const id = blinkBtn.dataset.toggleBlinkie!;
-      const cur = Array.isArray((tgt === 'my' ? data.myDecor : data.botDecor)?.blinkies)
-        ? [...(tgt === 'my' ? data.myDecor : data.botDecor).blinkies]
-        : [];
-      const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
-      await saveDecor(tgt, { blinkies: next });
+      const cur = Array.isArray((tgt === 'my' ? data.myDecor : data.botDecor)?.blinkies) ? [...(tgt === 'my' ? data.myDecor : data.botDecor).blinkies] : [];
+      await saveDecor(tgt, { blinkies: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] });
       return;
     }
 
     const clearBgBtn = target?.closest?.('[data-clear-msbg]') as HTMLElement | null;
     if (clearBgBtn && currentChatId) {
-      const tgt = clearBgBtn.dataset.clearMsbg === 'my' ? 'my' : 'bot';
-      try { localStorage.removeItem(msBgKey(currentChatId, tgt)); } catch {}
+      try { localStorage.removeItem(msBgKey(currentChatId, clearBgBtn.dataset.clearMsbg === 'my' ? 'my' : 'bot')); } catch {}
       renderWindow(true);
       return;
     }
@@ -1945,10 +1488,7 @@ export function setup(ctx: any) {
       const tgt = rmFrBtn.dataset.target as 'bot' | 'my' | 'group';
       const idx = Number(rmFrBtn.dataset.rmFriend);
       const list = [...getActiveFriends(tgt)];
-      if (idx >= 0 && idx < list.length) {
-        list.splice(idx, 1);
-        await saveFriends(tgt, list);
-      }
+      if (idx >= 0 && idx < list.length) { list.splice(idx, 1); await saveFriends(tgt, list); }
       return;
     }
 
@@ -1965,14 +1505,33 @@ export function setup(ctx: any) {
     const addRandFrBtn = target?.closest?.('[data-add-rand-fr]') as HTMLElement | null;
     if (addRandFrBtn) {
       const tgt = addRandFrBtn.dataset.addRandFr as 'bot' | 'my' | 'group';
+      const list = [...getActiveFriends(tgt)];
+      const existingNames = new Set(list.map((x: any) => String(x.name || '').toLowerCase()));
+      const pool = RANDOM_FRIEND_POOL.filter((r) => !existingNames.has(r.name.toLowerCase()));
+      const pick = (pool.length ? pool : RANDOM_FRIEND_POOL)[Math.floor(Math.random() * (pool.length || RANDOM_FRIEND_POOL.length))];
+      await saveFriends(tgt, [...list, { id: `rfr_${Date.now()}`, name: pick.name, emoji: pick.emoji }]);
+      return;
+    }
+
+    const addLibFrBtn = target?.closest?.('[data-add-lib-fr]') as HTMLElement | null;
+    if (addLibFrBtn) {
+      const tgt = addLibFrBtn.dataset.target as 'bot' | 'my' | 'group';
+      const cid = addLibFrBtn.dataset.addLibFr!;
+      const card = (info?.libraryChars || []).find((c: any) => String(c.id) === cid);
+      if (!card) return;
+      const list = [...getActiveFriends(tgt)];
+      if (!list.some((x: any) => String(x.id) === String(card.id))) {
+        await saveFriends(tgt, [...list, { id: card.id, name: card.name, imageId: card.imageId || null }]);
+      }
+      return;
+    }
+
     const waDelBtn = target?.closest?.('[data-wa-del]') as HTMLElement | null;
     if (waDelBtn) {
       const idx = Number(waDelBtn.dataset.waDel);
       if (Number.isInteger(idx) && idx >= 0 && idx < tracks.length) {
         const removed = tracks[idx];
-        if (removed?.url && removed.url.startsWith('blob:')) {
-          try { URL.revokeObjectURL(removed.url); } catch {}
-        }
+        if (removed?.url?.startsWith('blob:')) { try { URL.revokeObjectURL(removed.url); } catch {} }
         if (idx === winampIdx && audio.playing) audio.stop();
         tracks.splice(idx, 1);
         winampIdx = tracks.length ? Math.min(winampIdx, tracks.length - 1) : 0;
@@ -1984,62 +1543,40 @@ export function setup(ctx: any) {
     const waBtn = target?.closest?.('[data-wa]') as HTMLElement | null;
     if (waBtn) {
       const a = waBtn.dataset.wa;
-      if (a === 'reset') {
-        tracks = [...DEFAULT_TRACKS];
-        winampIdx = 0;
-      } else if (a === 'prev' && tracks.length) {
-        winampIdx = (winampIdx - 1 + tracks.length) % tracks.length;
-        audio.play(tracks[winampIdx]);
-      } else if (a === 'next' && tracks.length) {
-        winampIdx = (winampIdx + 1) % tracks.length;
-        audio.play(tracks[winampIdx]);
-      } else if (a === 'toggle' && tracks.length) {
-        if (audio.playing) audio.stop();
-        else audio.play(tracks[winampIdx]);
-      }
+      if (a === 'reset') { tracks = [...DEFAULT_TRACKS]; winampIdx = 0; }
+      else if (a === 'prev' && tracks.length) { winampIdx = (winampIdx - 1 + tracks.length) % tracks.length; audio.play(tracks[winampIdx]); }
+      else if (a === 'next' && tracks.length) { winampIdx = (winampIdx + 1) % tracks.length; audio.play(tracks[winampIdx]); }
+      else if (a === 'toggle' && tracks.length) { if (audio.playing) audio.stop(); else audio.play(tracks[winampIdx]); }
       renderWindow(true);
       return;
     }
 
     const waIdxBtn = target?.closest?.('[data-wa-idx]') as HTMLElement | null;
-    if (waIdxBtn) {
-      winampIdx = Number(waIdxBtn.dataset.waIdx) || 0;
-      audio.play(tracks[winampIdx]);
-      renderWindow(true);
-      return;
-    }
+    if (waIdxBtn) { winampIdx = Number(waIdxBtn.dataset.waIdx) || 0; audio.play(tracks[winampIdx]); renderWindow(true); return; }
 
     const waPinBtn = target?.closest?.('[data-wa-pin]') as HTMLElement | null;
-    if (waPinBtn && currentChatId) {
-      const cur = tracks[winampIdx] || tracks[0];
-      const res = await rpc('rpc06_set_song', {
-        chatId: currentChatId,
-        target: waPinBtn.dataset.waPin,
-        songTitle: cur.title,
-        songArtist: cur.artist,
-        songUrl: cur.url || '',
-      }).catch(() => null);
+    if (waPinBtn && currentChatId && tracks[winampIdx]) {
+      const cur = tracks[winampIdx];
+      const res = await rpc('rpc06_set_song', { chatId: currentChatId, target: waPinBtn.dataset.waPin, songTitle: cur.title, songArtist: cur.artist, songUrl: cur.url || '' }).catch(() => null);
       if (res?.data) data = res.data;
       waPinBtn.textContent = 'Set ✓';
-      setTimeout(() => renderWindow(true), 800);
+      setTimeout(() => renderWindow(true), 700);
       return;
     }
 
     const slangBtn = target?.closest?.('[data-slang]') as HTMLElement | null;
     if (slangBtn) {
-      const slangMode = slangBtn.dataset.slang === 'natural' ? 'natural' : 'y2k';
-      settings.slangMode = slangMode;
+      settings.slangMode = slangBtn.dataset.slang === 'natural' ? 'natural' : 'y2k';
       renderWindow(true);
-      await rpc('rpc06_save_settings', { settings: { slangMode } }).catch(() => {});
+      await rpc('rpc06_save_settings', { settings: { slangMode: settings.slangMode } }).catch(() => {});
       return;
     }
 
     const wpBtn = target?.closest?.('[data-wp-pick]') as HTMLElement | null;
     if (wpBtn) {
-      const wallpaper = wpBtn.dataset.wpPick as WallpaperId;
-      settings.wallpaper = wallpaper;
+      settings.wallpaper = wpBtn.dataset.wpPick as WallpaperId;
       renderWindow(true);
-      await rpc('rpc06_save_settings', { settings: { wallpaper } }).catch(() => {});
+      await rpc('rpc06_save_settings', { settings: { wallpaper: settings.wallpaper } }).catch(() => {});
       return;
     }
 
@@ -2053,7 +1590,14 @@ export function setup(ctx: any) {
     else if (act === 'togglePill') {
       pillHidden = !pillHidden;
       pill.hidden = pillHidden;
-    else if (act === 'clearWp') {
+      try { localStorage.setItem(HIDE_KEY, pillHidden ? '1' : '0'); } catch {}
+      if (!pillHidden) placePill();
+      renderWindow(true);
+    } else if (act === 'toggleToast') {
+      settings.imToastEnabled = !settings.imToastEnabled;
+      renderWindow(true);
+      await rpc('rpc06_save_settings', { settings: { imToastEnabled: settings.imToastEnabled } }).catch(() => {});
+    } else if (act === 'clearWp') {
       customWallpaperUrl = '';
       settings.wallpaper = 'bliss';
       try { localStorage.removeItem(WP_IMG_KEY); } catch {}
@@ -2118,13 +1662,7 @@ export function setup(ctx: any) {
       if (!body && !draftPostPhoto) return;
       busy = true; errText = ''; renderWindow(true);
       try {
-        const res = await rpc('rpc06_user_post', {
-          chatId: currentChatId,
-          subject,
-          body,
-          photoUrl: draftPostPhoto,
-          photoCaption,
-        }, 0);
+        const res = await rpc('rpc06_user_post', { chatId: currentChatId, subject, body, photoUrl: draftPostPhoto, photoCaption }, 0);
         if (res?.data) data = res.data;
         draftPostPhoto = '';
       } catch (err: any) { errText = err?.message || String(err); }
@@ -2163,23 +1701,18 @@ export function setup(ctx: any) {
   overlay.addEventListener('change', async (e: Event) => {
     const target = e.target as HTMLElement;
     if (target?.id === 'cp_conn') {
-      const connectionId = (target as HTMLSelectElement).value;
-      settings.connectionId = connectionId;
-      void rpc('rpc06_save_settings', { settings: { connectionId } }).catch(() => {});
+      settings.connectionId = (target as HTMLSelectElement).value;
+      void rpc('rpc06_save_settings', { settings: { connectionId: settings.connectionId } }).catch(() => {});
     } else if (target?.id === 'ms_accent_col') {
       const inp = target as HTMLInputElement;
-      const tgt = inp.dataset.target === 'my' ? 'my' : 'bot';
-      void saveDecor(tgt, { accentColor: inp.value });
+      void saveDecor(inp.dataset.target === 'my' ? 'my' : 'bot', { accentColor: inp.value });
     } else if (target?.id === 'ms_card_col') {
       const inp = target as HTMLInputElement;
-      const tgt = inp.dataset.target === 'my' ? 'my' : 'bot';
-      void saveDecor(tgt, { cardColor: inp.value });
+      void saveDecor(inp.dataset.target === 'my' ? 'my' : 'bot', { cardColor: inp.value });
     } else if (target?.id === 'wa_file') {
       const file = (target as HTMLInputElement).files?.[0];
       if (!file) return;
-      const objUrl = URL.createObjectURL(file);
-      const cleanName = file.name.replace(/\.[^.]+$/, '');
-      tracks.unshift({ title: cleanName, artist: 'My Upload', len: 'MP3', url: objUrl });
+      tracks.unshift({ title: file.name.replace(/\.[^.]+$/, ''), artist: 'My Upload', len: 'MP3', url: URL.createObjectURL(file) });
       winampIdx = 0;
       audio.play(tracks[0]);
       renderWindow(true);
@@ -2187,7 +1720,7 @@ export function setup(ctx: any) {
       const file = (target as HTMLInputElement).files?.[0];
       if (!file) return;
       try {
-        customWallpaperUrl = await compressImage(file, 720, 0.74);
+        customWallpaperUrl = await compressImage(file, 640, 0.72);
         try { localStorage.setItem(WP_IMG_KEY, customWallpaperUrl); } catch {}
         settings.wallpaper = 'custom';
         renderWindow(true);
@@ -2197,7 +1730,7 @@ export function setup(ctx: any) {
       const file = (target as HTMLInputElement).files?.[0];
       if (!file) return;
       try {
-        myAvatarUrl = await compressImage(file, 320, 0.78);
+        myAvatarUrl = await compressImage(file, 280, 0.76);
         try { localStorage.setItem(MY_AVATAR_KEY, myAvatarUrl); } catch {}
         renderWindow(true);
       } catch (err: any) { errText = err?.message || String(err); renderWindow(true); }
@@ -2205,17 +1738,16 @@ export function setup(ctx: any) {
       const file = (target as HTMLInputElement).files?.[0];
       if (!file) return;
       try {
-        draftPostPhoto = await compressImage(file, 440, 0.72);
+        draftPostPhoto = await compressImage(file, 400, 0.7);
         renderWindow(true);
       } catch (err: any) { errText = err?.message || String(err); renderWindow(true); }
     } else if (target?.id === 'ms_bg_upload' && currentChatId) {
       const inp = target as HTMLInputElement;
       const file = inp.files?.[0];
       if (!file) return;
-      const tgt = inp.dataset.target === 'my' ? 'my' : 'bot';
       try {
-        const dataUrl = await compressImage(file, 680, 0.72);
-        try { localStorage.setItem(msBgKey(currentChatId, tgt), dataUrl); } catch {}
+        const dataUrl = await compressImage(file, 580, 0.7);
+        try { localStorage.setItem(msBgKey(currentChatId, inp.dataset.target === 'my' ? 'my' : 'bot'), dataUrl); } catch {}
         renderWindow(true);
       } catch (err: any) { errText = err?.message || String(err); renderWindow(true); }
     }
@@ -2241,15 +1773,15 @@ export function setup(ctx: any) {
     }
   });
 
-  // Subscribe to Lumiverse chat switches & new replies (for 2-Way Chat Sync + MSN Toasts)
   const unsubs: Array<() => void> = [];
   if (typeof ctx.events?.on === 'function') {
     const u1 = ctx.events.on('CHAT_SWITCHED', (p: any) => {
       currentChatId = p?.chatId || null;
       errText = '';
       msPanel = '';
-      if (currentChatId) void loadPC();
-      else { info = null; renderWindow(false); }
+      draftPostPhoto = '';
+      if (isOpen && currentChatId) void loadPC();
+      else if (!currentChatId) info = null;
     });
     if (typeof u1 === 'function') unsubs.push(u1);
 
@@ -2257,12 +1789,10 @@ export function setup(ctx: any) {
       const cid = p?.chatId || currentChatId || detectChatId();
       if (!cid) return;
       currentChatId = cid;
-      void rpc('rpc06_sync_chat_turn', { chatId: cid }, 12000)
+      void rpc('rpc06_sync_chat_turn', { chatId: cid }, 10000)
         .then((res) => {
           if (res?.data) data = res.data;
-          if (res?.toast) {
-            showImToast(res.toast.sender, res.toast.text, res.toast.imageId);
-          }
+          if (res?.toast) showImToast(res.toast.sender, res.toast.text, res.toast.imageId);
           if (isOpen && activeApp === 'messenger') renderWindow(true);
         })
         .catch(() => {});
@@ -2271,12 +1801,12 @@ export function setup(ctx: any) {
   }
 
   currentChatId = detectChatId();
-  if (currentChatId) void loadPC();
 
   return () => {
-    clearInterval(clockTimer);
+    if (clockTimer) clearInterval(clockTimer);
     if (toastTimer) clearTimeout(toastTimer);
     if (notesSaveTimer) clearTimeout(notesSaveTimer);
+    for (const t of tracks) { if (t.url?.startsWith('blob:')) { try { URL.revokeObjectURL(t.url); } catch {} } }
     audio.destroy();
     window.removeEventListener('resize', onResize);
     window.removeEventListener('keydown', onKeyDown);
@@ -2290,4 +1820,4 @@ export function setup(ctx: any) {
     overlay.remove();
     styleEl.remove();
   };
-}
+      }
