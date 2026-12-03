@@ -1,8 +1,8 @@
 /**
- * LumiOS '06 (v2.3.0) — Lumiverse Spindle Backend
+ * LumiOS '06 (v2.3.1) — Lumiverse Spindle Backend
  *
- * - Regen/Swipe-aware MySpace/AIM/MSN sync (reads active swipe content and updates/removes
- *   stale synced messages automatically when you regenerate or swipe in Lumiverse)
+ * - Regen/Swipe-aware MySpace/AIM/MSN sync (supports From:/Subject: mail cards,
+ *   bold, bold-italic `***Taiga_K:***`, italic, and timestamped `[19:41]` IM lines)
  * - Single & Bulk Delete for MySpace Inbox / Messenger messages (tracks dismissed sync IDs)
  * - Delete Posts on My Page
  * - Photo posts with comments from {{char}}, Top Friends, & random 2006 NPCs
@@ -375,7 +375,6 @@ async function getChatContext(chatId: string, userId?: string) {
     try { character = await spindle.characters.get(charId); } catch {}
   }
 
-  // Fetch non-light messages so active swipes (`swipes` + `swipe_id`) are always accurate after regen
   let messages: any[] = [];
   try {
     messages = await spindle.chat.getMessages(chatId, { tail: 20 });
@@ -496,10 +495,11 @@ function parseMailHeaders(
   const lines = blockText
     .replace(/\r/g, '')
     .split('\n')
-    .map((l) => l.replace(/(\*\*|__|\*|_)/g, '').trim());
+    .map((l) => l.replace(/(\*{1,3}|_{2,3})/g, '').trim());
 
   let sender = '';
   let subject = '';
+  let hasSecondHeader = false;
   let bodyStartIdx = -1;
   let foundHeader = false;
 
@@ -518,10 +518,38 @@ function parseMailHeaders(
     const mSubj = line.match(/^Subject:\s*(.+)$/i);
     if (mSubj) {
       subject = mSubj[1].trim().slice(0, 90);
+      hasSecondHeader = true;
       foundHeader = true;
       continue;
     }
     if (/^(?:Date|Sent|Time|To|Re|Status):\s*.+$/i.test(line)) {
+      hasSecondHeader = true;
+      foundHeader = true;
+      continue;
+    }
+    if (foundHeader && bodyStartIdx < 0) {
+      bodyStartIdx = i;
+      break;
+    }
+    if (!foundHeader) return null;
+  }
+
+  if (!foundHeader || !sender || !hasSecondHeader || bodyStartIdx < 0) return null;
+
+  const body = lines
+    .slice(bodyStartIdx)
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  if (!body) return null;
+  return {
+    sender: sender || defaultSender,
+    ...(subject ? { subject } : {}),
+    text: body.slice(0, 900),
+  };
+}
+
 function extractInlineImLines(rawText: string): Array<{ sender: string; text: string }> {
   const NON_HANDLE = /^(?:chapter|part|act|scene|location|status|mood|time|date|sent|from|to|subject|re|weather|outfit|clothes|clothing|inventory|note|notes|ooc|system|summary|recap|setting|warning|author|title|ps|p\.s\.|away|status\s*message|thought|thoughts|action)$/i;
 
@@ -536,19 +564,22 @@ function extractInlineImLines(rawText: string): Array<{ sender: string; text: st
     const line = rawLine.trim();
     if (!line) continue;
 
-    // Strip optional leading timestamp or italic wrapper around the whole line
+    // Normalize leading timestamps & bold-italic `***Taiga_K:***` / `___Taiga_K:___` wrappers
     const noTs = line
       .replace(/^(?:\[[^\]]{1,16}\]|\([^)]{1,16}\))\s*/, '')
+      .replace(/\*{3}/g, '**')
+      .replace(/_{3}/g, '__')
+      .replace(/^[*_]\s*(?=\*\*|__)/, '')
       .replace(/^\*(?!\*)/, '');
 
     let handle = '';
     let rawMsg = '';
 
-    // Case A: Bolded handle with optional timestamp inside or outside the bold markers
-    // e.g. `**T_Kagami10 [19:41]:** yo`, `**T_Kagami10** [19:41]: yo`, `**Taiga_K:** also saw...`
+    // Case A: Bolded or bold-italic handle (with optional timestamp inside or outside)
+    // e.g. `***Taiga_K:*** *also saw...*`, `**T_Kagami10 [19:41]:** yo`, `**taiga_k:** "..."`
     const boldMatch = noTs.match(/^(?:\*\*|__)([^*\n]+?)(?:\*\*|__)\s*(.*)$/);
     if (boldMatch) {
-      const boldPart = boldMatch[1].trim();
+      const boldPart = boldMatch[1].replace(/^[*_]+|[*_]+$/g, '').trim();
       const rest = boldMatch[2].trim();
       if (boldPart.endsWith(':') && rest) {
         handle = boldPart.slice(0, -1).replace(/\s*(?:\[[^\]]{1,16}\]|\([^)]{1,16}\))\s*$/, '').trim();
@@ -665,7 +696,7 @@ function extractChatImBlocks(
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(?:p|div)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
-    .replace(/(\*\*|__|\*|_)/g, '');
+    .replace(/(\*{1,3}|_{2,3})/g, '');
 
   const headerStartRe = /(?:^|\n)[ \t]*From:[ \t]*[^\n]+\n(?:[ \t]*(?:Date|Sent|Time|To|Subject):[ \t]*[^\n]+\n?)+/gi;
   const headerMatches = [...plainOutside.matchAll(headerStartRe)];
@@ -704,12 +735,6 @@ function extractChatImBlocks(
   return [];
 }
 
-/**
- * Regen/Swipe-aware chat sync:
- * - If a message was regenerated/swiped/edited, replaces its old `chat_sync_<mid>_*` entries in place
- *   (or removes them if the new regen no longer contains a MySpace/IM card).
- * - If `rebuildSynced` is true (user clicked ↻ Pull from Chat), clears dismissedSyncIds & rebuilds cleanly.
- */
 function mergeSyncedMainChatMessages(
   data: ChatPCData,
   ctxInfo: any,
@@ -753,7 +778,6 @@ function mergeSyncedMainChatMessages(
     const prefix = `chat_sync_${mid}_`;
     const existingForMid = data.im.filter((x) => x.id.startsWith(prefix));
 
-    // Build expected entries (excluding user-dismissed ones unless rebuildSynced)
     const expected: ImMessage[] = [];
     blocks.forEach((blk, idx) => {
       const syncId = `${prefix}${idx}`;
@@ -780,7 +804,6 @@ function mergeSyncedMainChatMessages(
       );
 
     if (!sameAsExisting) {
-      // Remove stale/regenerated versions for this message ID and append the fresh ones
       data.im = data.im.filter((x) => !x.id.startsWith(prefix));
       for (const item of expected) {
         data.im.push(item);
@@ -792,7 +815,6 @@ function mergeSyncedMainChatMessages(
     data.lastSyncedChatMsgId = mid;
   }
 
-  // Also prune any `fromChat` messages whose source chat message was deleted from the chat
   if (rebuildSynced) {
     const pruned = data.im.filter((m) => {
       if (!m.fromChat || !m.id.startsWith('chat_sync_')) return true;
