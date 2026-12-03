@@ -1,12 +1,11 @@
 /**
- * LumiOS '06 (v2.3.1) — Lumiverse Spindle Backend
+ * LumiOS '06 (v2.3.2) — Lumiverse Spindle Backend (Freeze & Performance Fix)
  *
- * - Regen/Swipe-aware MySpace/AIM/MSN sync (supports From:/Subject: mail cards,
- *   bold, bold-italic `***Taiga_K:***`, italic, and timestamped `[19:41]` IM lines)
- * - Single & Bulk Delete for MySpace Inbox / Messenger messages (tracks dismissed sync IDs)
- * - Delete Posts on My Page
- * - Photo posts with comments from {{char}}, Top Friends, & random 2006 NPCs
- * - Multi-character MySpace Group Chat & cute 2006 retro HTML IM bubbles in main chat
+ * - Never fetches 120 character cards on open or per-reply sync (lazy-loads library only
+ *   when the user opens the Top Friends / Group Room picker via `rpc06_list_chars`)
+ * - `rpc06_sync_chat_turn` returns only `{ im, toast }` (tiny payload, no photo re-transfer)
+ * - Per-chat in-flight lock prevents overlapping syncs from piling up during rapid swipes
+ * - Full Regen/Swipe-aware MySpace/AIM/MSN parser + Single/Bulk Delete + Post Delete
  * - Operator-scoped safe (`userId` + `frontendSessionId`)
  */
 
@@ -142,6 +141,8 @@ const VALID_THEMES = new Set<MySpaceTheme>([
 const VALID_FONTS = new Set<MySpaceFont>(['verdana', 'comic', 'mono', 'serif', 'impact']);
 const VALID_BORDERS = new Set<MySpaceBorder>(['solid', 'dashed', 'dotted', 'double', 'groove']);
 
+const syncInFlight = new Set<string>();
+
 function defaultDecor(theme: MySpaceTheme = 'classic'): ProfileDecor {
   return {
     theme,
@@ -202,9 +203,6 @@ function replyTo(payload: Record<string, unknown>, userId?: string, frontendSess
   spindle.sendToFrontend(payload, userId, opts);
 }
 
-/**
- * Always read the currently active swipe if Lumiverse stores swipes separately from `content`.
- */
 function getActiveMessageContent(m: any): string {
   const swipeId = typeof m?.swipe_id === 'number' && m.swipe_id >= 0 ? m.swipe_id : 0;
   if (Array.isArray(m?.swipes) && typeof m.swipes[swipeId] === 'string' && m.swipes[swipeId].trim()) {
@@ -214,7 +212,7 @@ function getActiveMessageContent(m: any): string {
 }
 
 function cleanProse(raw: string): string {
-  let t = String(raw || '');
+  let t = String(raw || '').slice(0, 12_000);
   t = t.replace(/```[\s\S]*?```/g, ' ');
   t = t.replace(/<(?:think|thinking|reasoning|analysis|status|tracker|hud)\b[^>]*>[\s\S]*?<\/(?:think|thinking|reasoning|analysis|status|tracker|hud)\s*>/gi, ' ');
   t = t.replace(/<(?:think|thinking|reasoning)\b[^>]*>[\s\S]*$/i, ' ');
@@ -352,34 +350,25 @@ async function listConnections(userId?: string): Promise<ConnectionSummary[]> {
   }
 }
 
-async function getChatContext(chatId: string, userId?: string) {
-  const uOpt = userId ? { userId } : {};
+/**
+ * Lightweight chat context: fetches ONLY the active chat, active character, and last N messages.
+ * Does NOT scan 120 character cards!
+ */
+async function getChatContext(chatId: string, userId?: string, tailCount = 16) {
   let chat: any = null;
   try { chat = await spindle.chats.get(chatId); } catch {}
-  if (!chat) {
-    try {
-      const all = await spindle.chats.list({ limit: 120, offset: 0, ...uOpt });
-      chat = (all?.data || []).find((c: any) => String(c.id) === String(chatId)) || null;
-    } catch {}
-  }
-
-  let allChars: any[] = [];
-  try {
-    const res = await spindle.characters.list({ limit: 120, offset: 0, ...uOpt });
-    allChars = Array.isArray(res?.data) ? res.data : [];
-  } catch {}
 
   const charId = chat?.character_id ? String(chat.character_id) : '';
-  let character: any = charId ? allChars.find((c) => String(c.id) === charId) || null : null;
-  if (!character && charId) {
+  let character: any = null;
+  if (charId) {
     try { character = await spindle.characters.get(charId); } catch {}
   }
 
   let messages: any[] = [];
   try {
-    messages = await spindle.chat.getMessages(chatId, { tail: 20 });
+    messages = await spindle.chat.getMessages(chatId, { tail: tailCount });
   } catch {
-    try { messages = await spindle.chat.getMessages(chatId, { tail: 20, light: true }); } catch {}
+    try { messages = await spindle.chat.getMessages(chatId, { tail: tailCount, light: true }); } catch {}
   }
 
   const valid = (Array.isArray(messages) ? messages : [])
@@ -397,31 +386,17 @@ async function getChatContext(chatId: string, userId?: string) {
   const looksLikeDate = /^[A-Z][a-z]{2}\s+\d{1,2},\s+\d{4}/.test(rawChatName);
   const characterName = String(character?.name || fallbackCharName || (looksLikeDate ? 'Character' : rawChatName) || 'Character');
 
-  const charById = new Map<string, any>();
-  for (const c of allChars) if (c?.id) charById.set(String(c.id), c);
-
-  const libraryChars: FriendItem[] = allChars
-    .filter((c) => c && c.name)
-    .slice(0, 60)
-    .map((c) => ({
-      id: String(c.id),
-      name: String(c.name),
-      imageId: c.image_id ? String(c.image_id) : null,
-    }));
-
-  const defaultBotFriends = libraryChars.filter((c) => c.id !== charId).slice(0, 4);
-  const defaultMyFriends: FriendItem[] = [
-    ...(charId ? [{ id: charId, name: characterName, imageId: character?.image_id ? String(character.image_id) : null }] : []),
-    ...defaultBotFriends.slice(0, 3),
-  ];
+  const defaultMyFriends: FriendItem[] = charId
+    ? [{ id: charId, name: characterName, imageId: character?.image_id ? String(character.image_id) : null }]
+    : [];
 
   const transcript = valid
-    .slice(-12)
+    .slice(-10)
     .map((m) => {
       const spk = String(m.role).toLowerCase() === 'user'
         ? (m.name || userName)
         : (m.name || characterName);
-      return `${spk}: ${cleanProse(getActiveMessageContent(m)).slice(0, 650)}`;
+      return `${spk}: ${cleanProse(getActiveMessageContent(m)).slice(0, 600)}`;
     })
     .join('\n\n');
 
@@ -431,13 +406,31 @@ async function getChatContext(chatId: string, userId?: string) {
     characterImageId: character?.image_id ? String(character.image_id) : null,
     personality: String(character?.personality || character?.description || '').slice(0, 750),
     userName,
-    charById,
-    libraryChars,
-    defaultBotFriends,
+    defaultBotFriends: [] as FriendItem[],
     defaultMyFriends,
     validMessages: valid,
     transcript,
   };
+}
+
+/**
+ * Lazy-loaded character library list (only called when user opens Edit Top Friends / Group Room).
+ */
+async function listLibraryChars(userId?: string): Promise<FriendItem[]> {
+  const uOpt = userId ? { userId } : {};
+  try {
+    const res = await spindle.characters.list({ limit: 80, offset: 0, ...uOpt });
+    const list = Array.isArray(res?.data) ? res.data : [];
+    return list
+      .filter((c: any) => c && c.id && c.name)
+      .map((c: any) => ({
+        id: String(c.id),
+        name: String(c.name).trim().slice(0, 36),
+        imageId: c.image_id ? String(c.image_id) : null,
+      }));
+  } catch {
+    return [];
+  }
 }
 
 function pickConnectionId(requested: string, settings: PCSettings, connections: ConnectionSummary[]): string {
@@ -562,9 +555,8 @@ function extractInlineImLines(rawText: string): Array<{ sender: string; text: st
   const inlineResults: Array<{ sender: string; text: string }> = [];
   for (const rawLine of forInline.split('\n')) {
     const line = rawLine.trim();
-    if (!line) continue;
+    if (!line || line.length > 900) continue;
 
-    // Normalize leading timestamps & bold-italic `***Taiga_K:***` / `___Taiga_K:___` wrappers
     const noTs = line
       .replace(/^(?:\[[^\]]{1,16}\]|\([^)]{1,16}\))\s*/, '')
       .replace(/\*{3}/g, '**')
@@ -575,8 +567,6 @@ function extractInlineImLines(rawText: string): Array<{ sender: string; text: st
     let handle = '';
     let rawMsg = '';
 
-    // Case A: Bolded or bold-italic handle (with optional timestamp inside or outside)
-    // e.g. `***Taiga_K:*** *also saw...*`, `**T_Kagami10 [19:41]:** yo`, `**taiga_k:** "..."`
     const boldMatch = noTs.match(/^(?:\*\*|__)([^*\n]+?)(?:\*\*|__)\s*(.*)$/);
     if (boldMatch) {
       const boldPart = boldMatch[1].replace(/^[*_]+|[*_]+$/g, '').trim();
@@ -597,7 +587,6 @@ function extractInlineImLines(rawText: string): Array<{ sender: string; text: st
       }
     }
 
-    // Case B: Unbolded screenname with timestamp or `_`/`.`/digit (e.g. `Taiga_K: yo`, `T_Kagami10 [19:41]: yo`)
     if (!handle) {
       const plainMatch = noTs.match(/^([A-Za-z0-9_.-]{2,26})(?:\s*(\[[^\]]{1,16}\]|\([^)]{1,16}\)))?:\s+(.+)$/);
       if (plainMatch && (plainMatch[2] || /[_.\d]/.test(plainMatch[1]))) {
@@ -633,6 +622,7 @@ function extractChatImBlocks(
   defaultSender: string,
 ): Array<{ sender: string; subject?: string; text: string }> {
   const cleaned = String(rawContent || '')
+    .slice(0, 12_000)
     .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '')
     .replace(/<(?:reasoning|analysis|status|tracker|hud)\b[^>]*>[\s\S]*?<\/(?:reasoning|analysis|status|tracker|hud)\s*>/gi, '')
     .replace(/\r/g, '');
@@ -646,7 +636,6 @@ function extractChatImBlocks(
     results.push(item);
   };
 
-  // 1. HTML <blockquote> blocks (supports both From:/Subject: mail AND inline handle: IMs)
   const htmlQuotes = [...cleaned.matchAll(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi)];
   for (const m of htmlQuotes) {
     const inner = m[1]
@@ -656,14 +645,10 @@ function extractChatImBlocks(
       .replace(/<[^>]+>/g, '')
       .trim();
     const mail = parseMailHeaders(inner, defaultSender);
-    if (mail) {
-      pushUnique(mail);
-    } else {
-      for (const im of extractInlineImLines(inner)) pushUnique(im);
-    }
+    if (mail) pushUnique(mail);
+    else for (const im of extractInlineImLines(inner)) pushUnique(im);
   }
 
-  // 2. Markdown `> ...` blockquote groups (supports both From:/Subject: mail AND inline handle: IMs)
   const rawLines = cleaned.replace(/<(?!\/?(?:b|strong)\b)[^>]+>/gi, '').split('\n');
   const quoteGroups: string[] = [];
   const nonQuoteLines: string[] = [];
@@ -683,14 +668,10 @@ function extractChatImBlocks(
 
   for (const grp of quoteGroups) {
     const mail = parseMailHeaders(grp, defaultSender);
-    if (mail) {
-      pushUnique(mail);
-    } else {
-      for (const im of extractInlineImLines(grp)) pushUnique(im);
-    }
+    if (mail) pushUnique(mail);
+    else for (const im of extractInlineImLines(grp)) pushUnique(im);
   }
 
-  // 3. Standalone `From: ... (Date|Sent|Time|To|Subject): ...` blocks outside blockquotes
   const outsideRaw = nonQuoteLines.join('\n');
   const plainOutside = outsideRaw
     .replace(/<br\s*\/?>/gi, '\n')
@@ -718,14 +699,12 @@ function extractChatImBlocks(
     }
   }
 
-  // 4. Inline AIM / MSN / MySpace Messenger lines outside blockquotes
   for (const im of extractInlineImLines(outsideRaw)) {
     pushUnique(im);
   }
 
   if (results.length > 0) return results;
 
-  // 5. Explicit tagged IM lines: `[AIM] ...`, `[MSN] ...`, `[MySpace] ...`, `[IM] ...`, `[Text] ...`
   const trimmed = plainOutside.trim();
   const tagMatch = trimmed.match(/^\[(?:AIM|MSN|IM|MySpace|Text|DM)\s*\]\s*:?\s*([\s\S]+)$/i);
   if (tagMatch && tagMatch[1].trim()) {
@@ -755,7 +734,7 @@ function mergeSyncedMainChatMessages(
 
   const dismissed = new Set(data.dismissedSyncIds || []);
   const msgs = ctxInfo.validMessages;
-  const startIdx = Math.max(0, msgs.length - 16);
+  const startIdx = Math.max(0, msgs.length - 12);
   const recentMids = new Set<string>();
   let newestBotIm: ImMessage | null = null;
 
@@ -834,7 +813,7 @@ function mergeSyncedMainChatMessages(
 async function syncMySpace(chatId: string, userId?: string) {
   const uOpt = userId ? { userId } : {};
   const [ctxInfo, connections, settings] = await Promise.all([
-    getChatContext(chatId, userId),
+    getChatContext(chatId, userId, 14),
     listConnections(userId),
     readSettings(userId),
   ]);
@@ -930,7 +909,7 @@ async function postWallComment(chatId: string, userText: string, userId?: string
   if (!clean) throw new Error('Write a comment first.');
 
   const [ctxInfo, connections, settings] = await Promise.all([
-    getChatContext(chatId, userId),
+    getChatContext(chatId, userId, 12),
     listConnections(userId),
     readSettings(userId),
   ]);
@@ -990,13 +969,13 @@ async function createUserPost(
   const cleanSubj = String(subject || '').trim().slice(0, 80) || (photoUrl ? 'new pic ★' : 'new post ★');
   const cleanCaption = String(photoCaption || '').trim().slice(0, 180);
   const safePhoto =
-    typeof photoUrl === 'string' && photoUrl.startsWith('data:image/') && photoUrl.length <= 650_000
+    typeof photoUrl === 'string' && photoUrl.startsWith('data:image/') && photoUrl.length <= 280_000
       ? photoUrl
       : '';
   if (!cleanBody && !safePhoto) throw new Error('Write something or attach a picture to post!');
 
   const [ctxInfo, connections, settings] = await Promise.all([
-    getChatContext(chatId, userId),
+    getChatContext(chatId, userId, 12),
     listConnections(userId),
     readSettings(userId),
   ]);
@@ -1068,7 +1047,7 @@ Return ONLY valid JSON matching this shape (no markdown fences):
   };
 
   data.myPosts.unshift(post);
-  data.myPosts = data.myPosts.slice(0, 20);
+  data.myPosts = data.myPosts.slice(0, 15);
   data.myProfile.hits = (data.myProfile.hits || 420) + Math.floor(Math.random() * 14) + 2;
   await writeChatData(chatId, data, userId);
   return data;
@@ -1080,7 +1059,7 @@ async function sendGroupMessage(chatId: string, userText: string, userId?: strin
   if (!clean) throw new Error('Type a message for the group chat first.');
 
   const [ctxInfo, connections, settings] = await Promise.all([
-    getChatContext(chatId, userId),
+    getChatContext(chatId, userId, 10),
     listConnections(userId),
     readSettings(userId),
   ]);
@@ -1095,13 +1074,21 @@ async function sendGroupMessage(chatId: string, userText: string, userId?: strin
         ? ctxInfo.defaultMyFriends
         : [{ id: ctxInfo.characterId || 'char', name: ctxInfo.characterName }];
 
-  const castBios = membersList
-    .map((m) => {
-      const card = ctxInfo.charById.get(String(m.id));
-      const bio = card ? String(card.personality || card.description || '').replace(/\s+/g, ' ').trim().slice(0, 200) : '';
-      return bio ? `- ${m.name}: ${bio}` : `- ${m.name}`;
-    })
-    .join('\n');
+  // Fetch personality notes ONLY for the <= 8 members actually in this room
+  const bios = await Promise.all(
+    membersList.slice(0, 8).map(async (m) => {
+      if (!m.id || m.id.startsWith('c_') || m.id.startsWith('r_') || m.id === 'char') {
+        return `- ${m.name}`;
+      }
+      try {
+        const card = await spindle.characters.get(String(m.id));
+        const bio = card ? String(card.personality || card.description || '').replace(/\s+/g, ' ').trim().slice(0, 180) : '';
+        return bio ? `- ${m.name}: ${bio}` : `- ${m.name}`;
+      } catch {
+        return `- ${m.name}`;
+      }
+    }),
+  );
 
   const now = Date.now();
   data.groupChat.push({
@@ -1120,7 +1107,7 @@ async function sendGroupMessage(chatId: string, userText: string, userId?: strin
   const prompt = `This is a lively 2006 MySpace Group Chat room.
 User in room: ${displayUser}
 Other characters in this room:
-${castBios}
+${bios.join('\n')}
 
 Recent main-chat context (optional background):
 <scene>
@@ -1175,7 +1162,7 @@ async function sendImMessage(chatId: string, userText: string, isNudge: boolean,
   if (!clean) throw new Error('Type a message first.');
 
   const [ctxInfo, connections, settings] = await Promise.all([
-    getChatContext(chatId, userId),
+    getChatContext(chatId, userId, 12),
     listConnections(userId),
     readSettings(userId),
   ]);
@@ -1256,7 +1243,7 @@ Write ONE short, punchy instant message reply (1–2 brief lines, like a real 20
 
   data.im = data.im.slice(-60);
   await writeChatData(chatId, data, userId);
-  return { data, botIm, characterImageId: ctxInfo.characterImageId };
+  return { im: data.im, botIm, characterImageId: ctxInfo.characterImageId };
 }
 
 if (typeof spindle.registerInterceptor === 'function') {
@@ -1325,7 +1312,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
           ok({ empty: true, connections, settings, info: null, data: defaultChatData() });
           break;
         }
-        const info = await getChatContext(chatId, userId);
+        const info = await getChatContext(chatId, userId, 14);
         const data = await readChatData(chatId, info.characterName, info.userName, userId);
         const merged = mergeSyncedMainChatMessages(data, info, false);
         if (merged.changed) await writeChatData(chatId, data, userId);
@@ -1339,7 +1326,6 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
             characterName: info.characterName,
             characterImageId: info.characterImageId,
             userName: info.userName,
-            libraryChars: info.libraryChars,
             defaultBotFriends: info.defaultBotFriends,
             defaultMyFriends: info.defaultMyFriends,
           },
@@ -1348,37 +1334,54 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         break;
       }
 
+      case 'rpc06_list_chars': {
+        const libraryChars = await listLibraryChars(userId);
+        ok({ libraryChars });
+        break;
+      }
+
       case 'rpc06_sync_chat_turn': {
         const chatId = String(payload.chatId || '');
-        if (!chatId) { ok({ toast: null }); break; }
-        const [info, settings] = await Promise.all([
-          getChatContext(chatId, userId),
-          readSettings(userId),
-        ]);
-        const data = await readChatData(chatId, info.characterName, info.userName, userId);
-        const merged = mergeSyncedMainChatMessages(data, info, false);
-        if (merged.changed) await writeChatData(chatId, data, userId);
+        if (!chatId) { ok({ im: null, toast: null }); break; }
+        const lockKey = `${userId || 'local'}:${chatId}`;
+        if (syncInFlight.has(lockKey)) {
+          ok({ im: null, toast: null });
+          break;
+        }
+        syncInFlight.add(lockKey);
+        try {
+          const [info, settings] = await Promise.all([
+            getChatContext(chatId, userId, 10),
+            readSettings(userId),
+          ]);
+          const data = await readChatData(chatId, info.characterName, info.userName, userId);
+          const merged = mergeSyncedMainChatMessages(data, info, false);
+          if (merged.changed) await writeChatData(chatId, data, userId);
 
-        const toast = settings.imToastEnabled && merged.newestBotIm
-          ? {
-              sender: merged.newestBotIm.sender,
-              text: merged.newestBotIm.text,
-              imageId: info.characterImageId,
-              chatId,
-            }
-          : null;
-        ok({ data, toast });
+          const toast = settings.imToastEnabled && merged.newestBotIm
+            ? {
+                sender: merged.newestBotIm.sender,
+                text: merged.newestBotIm.text,
+                imageId: info.characterImageId,
+                chatId,
+              }
+            : null;
+          // Return ONLY `im` + `toast` (never resend all post photos on every turn!)
+          ok({ im: merged.changed ? data.im : null, toast });
+        } finally {
+          syncInFlight.delete(lockKey);
+        }
         break;
       }
 
       case 'rpc06_pull_from_chat': {
         const chatId = String(payload.chatId || '');
         if (!chatId) throw new Error('Open a chat first.');
-        const info = await getChatContext(chatId, userId);
+        const info = await getChatContext(chatId, userId, 16);
         const data = await readChatData(chatId, info.characterName, info.userName, userId);
         const merged = mergeSyncedMainChatMessages(data, info, true);
         await writeChatData(chatId, data, userId);
-        ok({ data, pulled: merged.changed });
+        ok({ im: data.im, pulled: merged.changed });
         break;
       }
 
@@ -1395,7 +1398,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         data.im = data.im.filter((m) => !idSet.has(m.id));
         data.dismissedSyncIds = [...dismissed].slice(-120);
         await writeChatData(chatId, data, userId);
-        ok({ data });
+        ok({ im: data.im });
         break;
       }
 
@@ -1406,7 +1409,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         const data = await readChatData(chatId, 'Character', 'You', userId);
         data.myPosts = data.myPosts.filter((p) => p.id !== postId);
         await writeChatData(chatId, data, userId);
-        ok({ data });
+        ok({ myPosts: data.myPosts });
         break;
       }
 
@@ -1425,7 +1428,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         if (target === 'my') data.myDecor = nextDecor;
         else data.botDecor = nextDecor;
         await writeChatData(chatId, data, userId);
-        ok({ data });
+        ok({ ok: true });
         break;
       }
 
@@ -1445,7 +1448,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
           hits: data.myProfile.hits || 420,
         };
         await writeChatData(chatId, data, userId);
-        ok({ data });
+        ok({ myProfile: data.myProfile });
         break;
       }
 
@@ -1459,7 +1462,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         else if (target === 'group') data.groupMembers = friends;
         else data.botTopFriends = friends;
         await writeChatData(chatId, data, userId);
-        ok({ data });
+        ok({ ok: true });
         break;
       }
 
@@ -1480,7 +1483,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
           data.myProfile.songUrl = songUrl;
         }
         await writeChatData(chatId, data, userId);
-        ok({ data });
+        ok({ profile: data.profile, myProfile: data.myProfile });
         break;
       }
 
@@ -1490,7 +1493,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         const data = await readChatData(chatId, 'Character', 'You', userId);
         data.notes = String(payload.notes || '').slice(0, 8000);
         await writeChatData(chatId, data, userId);
-        ok({ data });
+        ok({ ok: true });
         break;
       }
 
@@ -1501,7 +1504,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         if (typeof payload.injectEnabled === 'boolean') data.injectEnabled = payload.injectEnabled;
         if (typeof payload.chatSyncEnabled === 'boolean') data.chatSyncEnabled = payload.chatSyncEnabled;
         await writeChatData(chatId, data, userId);
-        ok({ data });
+        ok({ ok: true });
         break;
       }
 
@@ -1509,7 +1512,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         const chatId = String(payload.chatId || '');
         if (!chatId) throw new Error('Open a roleplay chat first to load their MySpace!');
         const data = await syncMySpace(chatId, userId);
-        ok({ data });
+        ok({ profile: data.profile, bulletins: data.bulletins, wall: data.wall });
         break;
       }
 
@@ -1517,7 +1520,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         const chatId = String(payload.chatId || '');
         if (!chatId) throw new Error('Open a chat first.');
         const data = await postWallComment(chatId, String(payload.text || ''), userId);
-        ok({ data });
+        ok({ wall: data.wall });
         break;
       }
 
@@ -1532,7 +1535,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
           String(payload.photoCaption || ''),
           userId,
         );
-        ok({ data });
+        ok({ myPosts: data.myPosts, myProfile: data.myProfile });
         break;
       }
 
@@ -1540,7 +1543,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         const chatId = String(payload.chatId || '');
         if (!chatId) throw new Error('Open a chat first.');
         const res = await sendGroupMessage(chatId, String(payload.text || ''), userId);
-        ok(res);
+        ok({ groupChat: res.data.groupChat, lastReply: res.lastReply });
         break;
       }
 
@@ -1550,7 +1553,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         const data = await readChatData(chatId, 'Character', 'You', userId);
         data.groupChat = [];
         await writeChatData(chatId, data, userId);
-        ok({ data });
+        ok({ groupChat: [] });
         break;
       }
 
@@ -1573,7 +1576,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         data.im = [];
         data.dismissedSyncIds = [...dismissed].slice(-120);
         await writeChatData(chatId, data, userId);
-        ok({ data });
+        ok({ im: [] });
         break;
       }
 
