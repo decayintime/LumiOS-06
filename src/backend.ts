@@ -1,32 +1,50 @@
 /**
- * LumiOS '06 (v2.0.0) — Lumiverse Spindle Backend
+ * LumiOS '06 (v2.1.0) — Lumiverse Spindle Backend
  *
- * Powers the 2006 Nostalgia Desktop PC:
- * - Bot's MySpace '06: Scene-aware profile, mood, song, vaguepost bulletins, wall comments, custom decor & Top Friends
- * - My MySpace '06: Your own customizable profile, custom decor, Top Friends, and posts that the bot & friends comment on!
- * - MySpace Group Chat: Multi-character 2006 group chat with your bot + Top Friends
- * - AIM / MSN Messenger: 1-on-1 instant messaging + Nudge reactions
- * - Winamp '06, Notepad, & Optional Prompt Injection
- *
- * Operator-scoped safe: forwards `userId` and replies with `frontendSessionId`.
+ * - Multi-character MySpace Group Chat: pick ANY characters from your Lumiverse
+ *   library (each keeping their real personality!) + custom/random 2006 friends
+ * - Deep MySpace Decor: 10 themes + custom accent/card colors, fonts, borders,
+ *   glitter sparkles, marquee, blinkies, and custom CSS for BOTH your page & bot's page
+ * - AIM / MSN Messenger with optional 2-Way Chat Sync (messages mirror to/from
+ *   your main Lumiverse chat, plus live MSN notification pings)
+ * - Operator-scoped safe: forwards `userId` and replies with `frontendSessionId`
  */
 
 declare const spindle: any;
 
 type SlangMode = 'y2k' | 'natural';
 type WallpaperId = 'bliss' | 'midnight' | 'pink06' | 'matrix' | 'custom';
-type MySpaceTheme = 'classic' | 'scene' | 'y2k' | 'goth' | 'pastel' | 'cyber';
+type MySpaceTheme =
+  | 'classic'
+  | 'scene'
+  | 'y2k'
+  | 'goth'
+  | 'pastel'
+  | 'cyber'
+  | 'mcbling'
+  | 'grunge'
+  | 'vapor'
+  | 'coquette';
+type MySpaceFont = 'verdana' | 'comic' | 'mono' | 'serif' | 'impact';
+type MySpaceBorder = 'solid' | 'dashed' | 'dotted' | 'double' | 'groove';
 
 interface PCSettings {
   connectionId: string;
   slangMode: SlangMode;
   wallpaper: WallpaperId;
+  imToastEnabled: boolean;
 }
 
 interface ProfileDecor {
   theme: MySpaceTheme;
+  accentColor: string;
+  cardColor: string;
+  font: MySpaceFont;
+  borderStyle: MySpaceBorder;
+  sparkles: boolean;
   marquee: string;
   blinkies: string[];
+  customCss: string;
 }
 
 interface FriendItem {
@@ -73,6 +91,7 @@ interface ImMessage {
   isUser: boolean;
   text: string;
   isNudge?: boolean;
+  fromChat?: boolean;
   createdAt: number;
 }
 
@@ -82,6 +101,7 @@ interface ChatPCData {
     status: string;
     songTitle: string;
     songArtist: string;
+    songUrl?: string;
     aboutMe: string;
     awayMsg: string;
     hits: number;
@@ -95,11 +115,13 @@ interface ChatPCData {
     status: string;
     songTitle: string;
     songArtist: string;
+    songUrl?: string;
     aboutMe: string;
     hits: number;
   };
   myDecor: ProfileDecor;
   myTopFriends: FriendItem[] | null;
+  groupMembers: FriendItem[] | null;
   myPosts: UserPost[];
   bulletins: Bulletin[];
   wall: WallComment[];
@@ -107,6 +129,8 @@ interface ChatPCData {
   im: ImMessage[];
   notes: string;
   injectEnabled: boolean;
+  chatSyncEnabled: boolean;
+  lastSyncedChatMsgId: string;
 }
 
 interface ConnectionSummary {
@@ -117,13 +141,23 @@ interface ConnectionSummary {
   isDefault: boolean;
 }
 
-const VALID_THEMES = new Set<MySpaceTheme>(['classic', 'scene', 'y2k', 'goth', 'pastel', 'cyber']);
+const VALID_THEMES = new Set<MySpaceTheme>([
+  'classic', 'scene', 'y2k', 'goth', 'pastel', 'cyber', 'mcbling', 'grunge', 'vapor', 'coquette',
+]);
+const VALID_FONTS = new Set<MySpaceFont>(['verdana', 'comic', 'mono', 'serif', 'impact']);
+const VALID_BORDERS = new Set<MySpaceBorder>(['solid', 'dashed', 'dotted', 'double', 'groove']);
 
 function defaultDecor(theme: MySpaceTheme = 'classic'): ProfileDecor {
   return {
     theme,
+    accentColor: '',
+    cardColor: '',
+    font: 'verdana',
+    borderStyle: 'solid',
+    sparkles: false,
     marquee: '',
     blinkies: ['2006_vibes', 'music_life'],
+    customCss: '',
   };
 }
 
@@ -134,6 +168,7 @@ function defaultChatData(charName = 'Character', userName = 'You'): ChatPCData {
       status: `${charName} is online`,
       songTitle: 'Welcome to the Black Parade',
       songArtist: 'My Chemical Romance',
+      songUrl: '',
       aboutMe: '',
       awayMsg: "brb, don't wait up.",
       hits: 1337,
@@ -147,11 +182,13 @@ function defaultChatData(charName = 'Character', userName = 'You'): ChatPCData {
       status: 'listening to music & ignoring homework',
       songTitle: 'Decode',
       songArtist: 'Paramore',
+      songUrl: '',
       aboutMe: 'welcome to my page!! leave a comment b4 u go <3',
       hits: 420,
     },
     myDecor: defaultDecor('y2k'),
     myTopFriends: null,
+    groupMembers: null,
     myPosts: [],
     bulletins: [],
     wall: [],
@@ -159,6 +196,8 @@ function defaultChatData(charName = 'Character', userName = 'You'): ChatPCData {
     im: [],
     notes: '',
     injectEnabled: false,
+    chatSyncEnabled: false,
+    lastSyncedChatMsgId: '',
   };
 }
 
@@ -180,14 +219,27 @@ function dataKey(chatId: string): string {
   return `pc06/${String(chatId).replace(/[^\w.-]/g, '_')}.json`;
 }
 
+function sanitizeColor(v: unknown): string {
+  const s = String(v || '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(s) ? s : '';
+}
+
 function sanitizeDecor(raw: any, fallbackTheme: MySpaceTheme): ProfileDecor {
   const theme: MySpaceTheme = VALID_THEMES.has(raw?.theme) ? raw.theme : fallbackTheme;
+  const font: MySpaceFont = VALID_FONTS.has(raw?.font) ? raw.font : 'verdana';
+  const borderStyle: MySpaceBorder = VALID_BORDERS.has(raw?.borderStyle) ? raw.borderStyle : 'solid';
   return {
     theme,
-    marquee: typeof raw?.marquee === 'string' ? raw.marquee.trim().slice(0, 100) : '',
+    accentColor: sanitizeColor(raw?.accentColor),
+    cardColor: sanitizeColor(raw?.cardColor),
+    font,
+    borderStyle,
+    sparkles: Boolean(raw?.sparkles),
+    marquee: typeof raw?.marquee === 'string' ? raw.marquee.trim().slice(0, 120) : '',
     blinkies: Array.isArray(raw?.blinkies)
-      ? raw.blinkies.map(String).filter(Boolean).slice(0, 8)
+      ? raw.blinkies.map(String).filter(Boolean).slice(0, 10)
       : defaultDecor(theme).blinkies,
+    customCss: typeof raw?.customCss === 'string' ? raw.customCss.slice(0, 600) : '',
   };
 }
 
@@ -216,6 +268,7 @@ async function readSettings(userId?: string): Promise<PCSettings> {
     connectionId: typeof saved?.connectionId === 'string' ? saved.connectionId : '',
     slangMode: saved?.slangMode === 'natural' ? 'natural' : 'y2k',
     wallpaper,
+    imToastEnabled: saved?.imToastEnabled !== false,
   };
 }
 
@@ -231,6 +284,7 @@ async function saveSettings(patch: Partial<PCSettings>, userId?: string): Promis
     connectionId: typeof patch.connectionId === 'string' ? patch.connectionId : prev.connectionId,
     slangMode: patch.slangMode === 'natural' ? 'natural' : patch.slangMode === 'y2k' ? 'y2k' : prev.slangMode,
     wallpaper,
+    imToastEnabled: typeof patch.imToastEnabled === 'boolean' ? patch.imToastEnabled : prev.imToastEnabled,
   };
   await spindle.userStorage.setJson('settings.json', next, { ...uOpt });
   return next;
@@ -250,6 +304,7 @@ async function readChatData(chatId: string, charName: string, userName: string, 
     myProfile: { ...base.myProfile, ...(saved.myProfile || {}) },
     myDecor: sanitizeDecor(saved.myDecor, 'y2k'),
     myTopFriends: sanitizeFriends(saved.myTopFriends),
+    groupMembers: sanitizeFriends(saved.groupMembers),
     myPosts: Array.isArray(saved.myPosts) ? saved.myPosts : [],
     bulletins: Array.isArray(saved.bulletins) ? saved.bulletins : [],
     wall: Array.isArray(saved.wall) ? saved.wall : [],
@@ -257,6 +312,8 @@ async function readChatData(chatId: string, charName: string, userName: string, 
     im: Array.isArray(saved.im) ? saved.im : [],
     notes: typeof saved.notes === 'string' ? saved.notes : '',
     injectEnabled: Boolean(saved.injectEnabled),
+    chatSyncEnabled: Boolean(saved.chatSyncEnabled),
+    lastSyncedChatMsgId: typeof saved.lastSyncedChatMsgId === 'string' ? saved.lastSyncedChatMsgId : '',
   };
 }
 
@@ -296,7 +353,7 @@ async function getChatContext(chatId: string, userId?: string) {
 
   let allChars: any[] = [];
   try {
-    const res = await spindle.characters.list({ limit: 100, offset: 0, ...uOpt });
+    const res = await spindle.characters.list({ limit: 150, offset: 0, ...uOpt });
     allChars = Array.isArray(res?.data) ? res.data : [];
   } catch {}
 
@@ -308,9 +365,9 @@ async function getChatContext(chatId: string, userId?: string) {
 
   let messages: any[] = [];
   try {
-    messages = await spindle.chat.getMessages(chatId, { tail: 16, light: true });
+    messages = await spindle.chat.getMessages(chatId, { tail: 18, light: true });
   } catch {
-    try { messages = await spindle.chat.getMessages(chatId, { tail: 16 }); } catch {}
+    try { messages = await spindle.chat.getMessages(chatId, { tail: 18 }); } catch {}
   }
 
   const valid = (Array.isArray(messages) ? messages : [])
@@ -328,9 +385,12 @@ async function getChatContext(chatId: string, userId?: string) {
   const looksLikeDate = /^[A-Z][a-z]{2}\s+\d{1,2},\s+\d{4}/.test(rawChatName);
   const characterName = String(character?.name || fallbackCharName || (looksLikeDate ? 'Character' : rawChatName) || 'Character');
 
+  const charById = new Map<string, any>();
+  for (const c of allChars) if (c?.id) charById.set(String(c.id), c);
+
   const libraryChars: FriendItem[] = allChars
     .filter((c) => c && c.name)
-    .slice(0, 60)
+    .slice(0, 80)
     .map((c) => ({
       id: String(c.id),
       name: String(c.name),
@@ -359,9 +419,11 @@ async function getChatContext(chatId: string, userId?: string) {
     characterImageId: character?.image_id ? String(character.image_id) : null,
     personality: String(character?.personality || character?.description || '').slice(0, 800),
     userName,
+    charById,
     libraryChars,
     defaultBotFriends,
     defaultMyFriends,
+    validMessages: valid,
     transcript,
   };
 }
@@ -397,6 +459,75 @@ function slangRule(mode: SlangMode): string {
   return mode === 'y2k'
     ? 'Channel authentic 2006 internet / MySpace / AIM energy—casual lowercase, dramatic vagueposting, subtle 2006 touches (like "...", "lol", "smh", "idk", "<3", "xD" only when it fits the speaker—keep stoic/grumpy characters dry and terse, never OOC).'
     : "Keep the writing grounded and natural in each character's normal voice—still formatted for a 2006 MySpace page or group chat, just without forced 2006 slang.";
+}
+
+/**
+ * Pull any recent AIM/MSN-tagged messages or replies written straight from the main Lumiverse chat
+ * into the Messenger timeline when Two-Way Chat Sync is ON.
+ */
+function mergeSyncedMainChatMessages(data: ChatPCData, ctxInfo: any): { changed: boolean; newestBotIm: ImMessage | null } {
+  if (!data.chatSyncEnabled || !Array.isArray(ctxInfo.validMessages) || !ctxInfo.validMessages.length) {
+    return { changed: false, newestBotIm: null };
+  }
+
+  const msgs = ctxInfo.validMessages;
+  const existingIds = new Set(data.im.map((m) => m.id));
+  let startIdx = 0;
+
+  if (data.lastSyncedChatMsgId) {
+    const found = msgs.findIndex((m: any) => String(m.id) === data.lastSyncedChatMsgId);
+    if (found >= 0) startIdx = found + 1;
+    else startIdx = Math.max(0, msgs.length - 4);
+  } else {
+    startIdx = Math.max(0, msgs.length - 2);
+  }
+
+  let changed = false;
+  let newestBotIm: ImMessage | null = null;
+
+  for (let i = startIdx; i < msgs.length; i++) {
+    const m = msgs[i];
+    const mid = String(m.id || '');
+    const raw = String(m.content || '').trim();
+    if (!mid || !raw) continue;
+    // Skip messages that were appended BY LumiOS '06 itself (already in data.im)
+    if (m.metadata?.lumios_06_origin) {
+      data.lastSyncedChatMsgId = mid;
+      continue;
+    }
+
+    const syncId = `chat_sync_${mid}`;
+    if (existingIds.has(syncId)) {
+      data.lastSyncedChatMsgId = mid;
+      continue;
+    }
+
+    const isUser = String(m.role || '').toLowerCase() === 'user';
+    const cleaned = cleanProse(raw);
+    if (!cleaned) continue;
+
+    // Only mirror messages into IM if they look like a text/IM reply OR if the last IM was synced to chat
+    const looksLikeText = /^\[?(?:aim|msn|im|text|msg)/i.test(cleaned) || data.im.some((x) => !x.fromChat);
+    if (looksLikeText) {
+      const stripped = cleaned.replace(/^\[?(?:aim|msn|im|text|msg)[^\]]*\]?:?\s*/i, '').trim() || cleaned;
+      const imItem: ImMessage = {
+        id: syncId,
+        sender: isUser ? (data.myProfile.displayName || ctxInfo.userName) : (m.name || ctxInfo.characterName),
+        isUser,
+        text: stripped.slice(0, 320),
+        fromChat: true,
+        createdAt: Date.now(),
+      };
+      data.im.push(imItem);
+      existingIds.add(syncId);
+      changed = true;
+      if (!isUser) newestBotIm = imItem;
+    }
+    data.lastSyncedChatMsgId = mid;
+  }
+
+  if (data.im.length > 80) data.im = data.im.slice(-80);
+  return { changed, newestBotIm };
 }
 
 async function syncMySpace(chatId: string, userId?: string) {
@@ -456,6 +587,7 @@ Return ONLY valid JSON (no markdown fences, no commentary) with this exact shape
 
   const now = Date.now();
   data.profile = {
+    ...data.profile,
     mood: String(parsed.mood || data.profile.mood).trim().slice(0, 32),
     status: String(parsed.status || data.profile.status).trim().slice(0, 90),
     songTitle: String(parsed.songTitle || data.profile.songTitle).trim().slice(0, 64),
@@ -506,13 +638,7 @@ async function postWallComment(chatId: string, userText: string, userId?: string
 
   const now = Date.now();
   const displayUser = data.myProfile.displayName || ctxInfo.userName;
-  data.wall.unshift({
-    id: `wc_${now}_u`,
-    author: displayUser,
-    isUser: true,
-    text: clean,
-    createdAt: now,
-  });
+  data.wall.unshift({ id: `wc_${now}_u`, author: displayUser, isUser: true, text: clean, createdAt: now });
 
   const prompt = `You are ${ctxInfo.characterName} replying to a comment ${displayUser} just left on your 2006 MySpace wall.
 ${ctxInfo.personality ? `\nCharacter notes:\n${ctxInfo.personality}\n` : ''}
@@ -550,9 +676,6 @@ Reply in-character as a short MySpace wall comment (1–3 sentences max). Output
   return data;
 }
 
-/**
- * User posts a status/bulletin on their OWN MySpace page — the bot and Top Friends comment on it!
- */
 async function createUserPost(chatId: string, subject: string, body: string, userId?: string) {
   const uOpt = userId ? { userId } : {};
   const cleanBody = String(body || '').trim().slice(0, 500);
@@ -570,7 +693,7 @@ async function createUserPost(chatId: string, subject: string, body: string, use
   const displayUser = data.myProfile.displayName || ctxInfo.userName;
   const friendsPool = (data.myTopFriends && data.myTopFriends.length ? data.myTopFriends : ctxInfo.defaultMyFriends)
     .map((f) => f.name);
-  const commenters = [...new Set([ctxInfo.characterName, ...friendsPool])].slice(0, 5);
+  const commenters = [...new Set([ctxInfo.characterName, ...friendsPool])].slice(0, 6);
 
   const prompt = `${displayUser} just posted a new update on their 2006 MySpace page!
 ${ctxInfo.personality ? `\nMain character (${ctxInfo.characterName}) notes:\n${ctxInfo.personality}\n` : ''}
@@ -630,7 +753,9 @@ Return ONLY valid JSON matching this shape (no markdown fences):
 }
 
 /**
- * MySpace Group Chat: user sends a message and 2–3 characters (bot + Top Friends) banter back!
+ * Multi-character MySpace Group Chat: uses the custom `groupMembers` list
+ * and injects each Lumiverse character's real personality notes so everyone
+ * sounds genuinely like themselves!
  */
 async function sendGroupMessage(chatId: string, userText: string, userId?: string) {
   const uOpt = userId ? { userId } : {};
@@ -646,9 +771,21 @@ async function sendGroupMessage(chatId: string, userText: string, userId?: strin
   const data = await readChatData(chatId, ctxInfo.characterName, ctxInfo.userName, userId);
 
   const displayUser = data.myProfile.displayName || ctxInfo.userName;
-  const friends = (data.myTopFriends && data.myTopFriends.length ? data.myTopFriends : ctxInfo.defaultMyFriends)
-    .map((f) => f.name);
-  const members = [...new Set([ctxInfo.characterName, ...friends])].slice(0, 5);
+  const membersList: FriendItem[] =
+    data.groupMembers && data.groupMembers.length
+      ? data.groupMembers
+      : ctxInfo.defaultMyFriends.length
+        ? ctxInfo.defaultMyFriends
+        : [{ id: ctxInfo.characterId || 'char', name: ctxInfo.characterName }];
+
+  // Pull brief personality notes for every Lumiverse character in the room!
+  const castBios = membersList
+    .map((m) => {
+      const card = ctxInfo.charById.get(String(m.id));
+      const bio = card ? String(card.personality || card.description || '').replace(/\s+/g, ' ').trim().slice(0, 220) : '';
+      return bio ? `- ${m.name}: ${bio}` : `- ${m.name}`;
+    })
+    .join('\n');
 
   const now = Date.now();
   data.groupChat.push({
@@ -660,16 +797,18 @@ async function sendGroupMessage(chatId: string, userText: string, userId?: strin
   });
 
   const recentLog = data.groupChat
-    .slice(-14)
+    .slice(-16)
     .map((m) => `${m.sender}: ${m.text}`)
     .join('\n');
 
   const prompt = `This is a lively 2006 MySpace Group Chat room.
-Members online: ${displayUser} (user), ${members.join(', ')}
-${ctxInfo.personality ? `\nMain character (${ctxInfo.characterName}) notes:\n${ctxInfo.personality}\n` : ''}
-Recent roleplay context (optional background):
+User in room: ${displayUser}
+Other characters in this room:
+${castBios}
+
+Recent main-chat context (optional background):
 <scene>
-${ctxInfo.transcript.slice(-1000)}
+${ctxInfo.transcript.slice(-900)}
 </scene>
 
 Group chat transcript:
@@ -677,10 +816,10 @@ ${recentLog}
 
 Style: ${slangRule(settings.slangMode)}
 Match the language used by ${displayUser}.
-Write 2 to 3 short, punchy group-chat replies from the members above (include ${ctxInfo.characterName} and 1–2 others reacting to ${displayUser} or teasing each other). Keep each line quick and chatty (1–2 sentences max).
+Write 2 to 4 short, punchy group-chat replies from DIFFERENT characters in the room list above, keeping each character strictly in their own voice/personality as they react to ${displayUser} and banter with each other. Keep each message 1–2 short lines.
 
 Return ONLY valid JSON (no markdown fences):
-{"replies":[{"sender":"Member Name","text":"short group chat line"}]}`;
+{"replies":[{"sender":"Exact Name From Room List","text":"short group chat line"}]}`;
 
   const res = await spindle.generate.quiet({
     messages: [{ role: 'user', content: prompt }],
@@ -691,25 +830,35 @@ Return ONLY valid JSON (no markdown fences):
 
   const parsed = parseJsonLoose(String(res?.content || ''));
   const rawReplies = Array.isArray(parsed?.replies) ? parsed.replies : Array.isArray(parsed) ? parsed : [];
+  let lastReply: { sender: string; text: string } | null = null;
 
   rawReplies
     .filter((r: any) => r && typeof r.text === 'string' && r.text.trim())
     .slice(0, 4)
     .forEach((r: any, idx: number) => {
+      const sender = String(r.sender || membersList[0]?.name || ctxInfo.characterName).trim().slice(0, 36);
+      const text = String(r.text).trim().slice(0, 300);
       data.groupChat.push({
         id: `gc_${Date.now()}_${idx}`,
-        sender: String(r.sender || ctxInfo.characterName).trim().slice(0, 36),
+        sender,
         isUser: false,
-        text: String(r.text).trim().slice(0, 300),
+        text,
         createdAt: Date.now() + (idx + 1) * 1000,
       });
+      lastReply = { sender, text };
     });
 
-  data.groupChat = data.groupChat.slice(-80);
+  data.groupChat = data.groupChat.slice(-90);
   await writeChatData(chatId, data, userId);
-  return data;
+  return { data, lastReply };
 }
 
+/**
+ * AIM / MSN 1-on-1 Messenger — with optional Two-Way Chat Sync!
+ * When `chatSyncEnabled` is ON, messages sent here are also appended cleanly
+ * to the main Lumiverse chat so you can reply either from Messenger OR straight
+ * from the Lumiverse chat input box.
+ */
 async function sendImMessage(chatId: string, userText: string, isNudge: boolean, userId?: string) {
   const uOpt = userId ? { userId } : {};
   const clean = isNudge ? '*sent a Nudge!*' : String(userText || '').trim().slice(0, 280);
@@ -734,7 +883,19 @@ async function sendImMessage(chatId: string, userText: string, isNudge: boolean,
     createdAt: now,
   });
 
-  const recentIm = data.im.slice(-10).map((m) => `${m.sender}: ${m.text}`).join('\n');
+  if (data.chatSyncEnabled && typeof spindle.chat?.appendMessage === 'function') {
+    try {
+      const appendedU = await spindle.chat.appendMessage(chatId, {
+        role: 'user',
+        name: displayUser,
+        content: `[AIM/MSN] ${clean}`,
+        metadata: { lumios_06_origin: true },
+      });
+      if (appendedU?.id) data.lastSyncedChatMsgId = String(appendedU.id);
+    } catch {}
+  }
+
+  const recentIm = data.im.slice(-12).map((m) => `${m.sender}: ${m.text}`).join('\n');
 
   const prompt = `You are ${ctxInfo.characterName} chatting with ${displayUser} on 2006 AIM / MSN Messenger.
 ${ctxInfo.personality ? `\nCharacter notes:\n${ctxInfo.personality}\n` : ''}
@@ -758,19 +919,34 @@ Write ONE short, punchy instant message reply (1–2 brief lines, like a real 20
   });
 
   const replyText = cleanProse(String(res?.content || '')).replace(/^["']|["']$/g, '').trim();
+  let botIm: ImMessage | null = null;
   if (replyText) {
-    data.im.push({
+    botIm = {
       id: `im_${Date.now()}_c`,
       sender: ctxInfo.characterName,
       isUser: false,
       text: replyText.slice(0, 300),
       createdAt: Date.now(),
-    });
+    };
+    data.im.push(botIm);
+
+    if (data.chatSyncEnabled && typeof spindle.chat?.appendMessage === 'function') {
+      try {
+        const appendedC = await spindle.chat.appendMessage(chatId, {
+          role: 'assistant',
+          name: ctxInfo.characterName,
+          characterId: ctxInfo.characterId || undefined,
+          content: `[AIM/MSN] ${botIm.text}`,
+          metadata: { lumios_06_origin: true },
+        });
+        if (appendedC?.id) data.lastSyncedChatMsgId = String(appendedC.id);
+      } catch {}
+    }
   }
 
-  data.im = data.im.slice(-60);
+  data.im = data.im.slice(-80);
   await writeChatData(chatId, data, userId);
-  return data;
+  return { data, botIm, characterImageId: ctxInfo.characterImageId };
 }
 
 // Optional Prompt Injection
@@ -781,32 +957,38 @@ if (typeof spindle.registerInterceptor === 'function') {
     if (!chatId) return messages;
 
     const data = await readChatData(chatId, 'Character', 'You', targetUserId);
-    if (!data.injectEnabled) return messages;
+    if (!data.injectEnabled && !data.chatSyncEnabled) return messages;
 
     const parts: string[] = [];
-    if (data.profile.updatedAt) {
-      parts.push(`Current MySpace Mood: ${data.profile.mood} | Status: "${data.profile.status}" | Profile Song: ${data.profile.songTitle} - ${data.profile.songArtist}`);
+    if (data.injectEnabled) {
+      if (data.profile.updatedAt) {
+        parts.push(`Current MySpace Mood: ${data.profile.mood} | Status: "${data.profile.status}" | Profile Song: ${data.profile.songTitle} - ${data.profile.songArtist}`);
+      }
+      if (data.bulletins[0]) {
+        parts.push(`Latest MySpace Bulletin ("${data.bulletins[0].subject}"): ${data.bulletins[0].body}`);
+      }
+      if (data.myPosts[0]) {
+        parts.push(`User's Latest MySpace Post ("${data.myPosts[0].subject}"): ${data.myPosts[0].body}`);
+      }
+      if (data.wall.length) {
+        const recentWall = data.wall.slice(0, 3).reverse().map((w) => `${w.author}: "${w.text}"`).join('\n');
+        parts.push(`Recent MySpace Wall Comments:\n${recentWall}`);
+      }
     }
-    if (data.bulletins[0]) {
-      parts.push(`Latest MySpace Bulletin ("${data.bulletins[0].subject}"): ${data.bulletins[0].body}`);
-    }
-    if (data.myPosts[0]) {
-      parts.push(`User's Latest MySpace Post ("${data.myPosts[0].subject}"): ${data.myPosts[0].body}`);
-    }
-    if (data.wall.length) {
-      const recentWall = data.wall.slice(0, 3).reverse().map((w) => `${w.author}: "${w.text}"`).join('\n');
-      parts.push(`Recent MySpace Wall Comments:\n${recentWall}`);
+    if (data.chatSyncEnabled && data.im.length) {
+      const recentIm = data.im.slice(-5).map((m) => `${m.sender}: ${m.text}`).join('\n');
+      parts.push(`Recent AIM/MSN Instant Messages:\n${recentIm}`);
     }
     if (!parts.length) return messages;
 
-    const block = `[2006 MySpace Activity — Reference Context]\nBoth characters have active 2006 MySpace profiles. Do not bring it up unprompted, but if the user mentions a MySpace post, bulletin, song, or comment, react naturally in-character.\n\n${parts.join('\n\n')}`;
+    const block = `[LumiOS '06 — MySpace & AIM/MSN Context]\nBoth characters have active 2006 MySpace/Messenger accounts. React naturally if the scene references these posts, songs, or instant messages.\n\n${parts.join('\n\n')}`;
     const nextMessages = Array.isArray(messages) ? [...messages] : [];
     const insertIdx = nextMessages.length > 0 ? nextMessages.length - 1 : 0;
     nextMessages.splice(insertIdx, 0, { role: 'system' as const, content: block });
 
     return {
       messages: nextMessages,
-      breakdown: [{ messageIndex: insertIdx, name: "LumiOS '06 (MySpace)" }],
+      breakdown: [{ messageIndex: insertIdx, name: "LumiOS '06 (MySpace/IM)" }],
     };
   }, 82);
 }
@@ -836,6 +1018,9 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         }
         const info = await getChatContext(chatId, userId);
         const data = await readChatData(chatId, info.characterName, info.userName, userId);
+        const merged = mergeSyncedMainChatMessages(data, info);
+        if (merged.changed) await writeChatData(chatId, data, userId);
+
         ok({
           empty: false,
           connections,
@@ -851,6 +1036,31 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
           },
           data,
         });
+        break;
+      }
+
+      case 'rpc06_sync_chat_turn': {
+        const chatId = String(payload.chatId || '');
+        if (!chatId) { ok({ toast: null }); break; }
+        const [info, settings] = await Promise.all([
+          getChatContext(chatId, userId),
+          readSettings(userId),
+        ]);
+        const data = await readChatData(chatId, info.characterName, info.userName, userId);
+        if (!data.chatSyncEnabled) { ok({ toast: null }); break; }
+
+        const merged = mergeSyncedMainChatMessages(data, info);
+        if (merged.changed) await writeChatData(chatId, data, userId);
+
+        const toast = settings.imToastEnabled && merged.newestBotIm
+          ? {
+              sender: merged.newestBotIm.sender,
+              text: merged.newestBotIm.text,
+              imageId: info.characterImageId,
+              chatId,
+            }
+          : null;
+        ok({ data, toast });
         break;
       }
 
@@ -879,6 +1089,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         const data = await readChatData(chatId, 'Character', 'You', userId);
         const p = payload.myProfile || {};
         data.myProfile = {
+          ...data.myProfile,
           displayName: String(p.displayName ?? data.myProfile.displayName).trim().slice(0, 36) || 'You',
           mood: String(p.mood ?? data.myProfile.mood).trim().slice(0, 32),
           status: String(p.status ?? data.myProfile.status).trim().slice(0, 100),
@@ -896,9 +1107,10 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         const chatId = String(payload.chatId || '');
         if (!chatId) throw new Error('Open a chat first.');
         const data = await readChatData(chatId, 'Character', 'You', userId);
-        const target = payload.target === 'my' ? 'my' : 'bot';
+        const target = payload.target === 'my' ? 'my' : payload.target === 'group' ? 'group' : 'bot';
         const friends = sanitizeFriends(payload.friends);
         if (target === 'my') data.myTopFriends = friends;
+        else if (target === 'group') data.groupMembers = friends;
         else data.botTopFriends = friends;
         await writeChatData(chatId, data, userId);
         ok({ data });
@@ -911,12 +1123,15 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         const data = await readChatData(chatId, 'Character', 'You', userId);
         const songTitle = String(payload.songTitle || '').trim().slice(0, 64);
         const songArtist = String(payload.songArtist || '').trim().slice(0, 64);
+        const songUrl = typeof payload.songUrl === 'string' ? payload.songUrl.trim().slice(0, 500) : '';
         if (payload.target === 'bot') {
           data.profile.songTitle = songTitle;
           data.profile.songArtist = songArtist;
+          data.profile.songUrl = songUrl;
         } else {
           data.myProfile.songTitle = songTitle;
           data.myProfile.songArtist = songArtist;
+          data.myProfile.songUrl = songUrl;
         }
         await writeChatData(chatId, data, userId);
         ok({ data });
@@ -933,11 +1148,12 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         break;
       }
 
-      case 'rpc06_set_inject': {
+      case 'rpc06_set_flags': {
         const chatId = String(payload.chatId || '');
         if (!chatId) throw new Error('Open a chat first.');
         const data = await readChatData(chatId, 'Character', 'You', userId);
-        data.injectEnabled = Boolean(payload.injectEnabled);
+        if (typeof payload.injectEnabled === 'boolean') data.injectEnabled = payload.injectEnabled;
+        if (typeof payload.chatSyncEnabled === 'boolean') data.chatSyncEnabled = payload.chatSyncEnabled;
         await writeChatData(chatId, data, userId);
         ok({ data });
         break;
@@ -970,8 +1186,8 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
       case 'rpc06_group_send': {
         const chatId = String(payload.chatId || '');
         if (!chatId) throw new Error('Open a chat first.');
-        const data = await sendGroupMessage(chatId, String(payload.text || ''), userId);
-        ok({ data });
+        const res = await sendGroupMessage(chatId, String(payload.text || ''), userId);
+        ok(res);
         break;
       }
 
@@ -988,8 +1204,8 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
       case 'rpc06_im_send': {
         const chatId = String(payload.chatId || '');
         if (!chatId) throw new Error('Open a chat first.');
-        const data = await sendImMessage(chatId, String(payload.text || ''), Boolean(payload.isNudge), userId);
-        ok({ data });
+        const res = await sendImMessage(chatId, String(payload.text || ''), Boolean(payload.isNudge), userId);
+        ok(res);
         break;
       }
 
