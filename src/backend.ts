@@ -474,8 +474,79 @@ function formatCuteImHtml(sender: string, text: string, isUser: boolean, isNudge
   return `<div data-lumios-im="1" style="max-width:340px;margin:4px 0;border:1.5px solid ${borderCol};border-radius:9px;overflow:hidden;font-family:Tahoma,Verdana,sans-serif;font-size:12px;box-shadow:0 3px 10px rgba(0,0,0,0.22);background:${bodyBg};"><div style="display:flex;justify-content:space-between;align-items:center;padding:3px 8px;background:${barBg};color:#fff;font-size:10px;font-weight:800;letter-spacing:0.03em;"><span>💬 AIM / MSN '06</span><span style="opacity:0.9;">${escapeHtml(timeStr)}</span></div><div style="padding:7px 9px;">${bodyHtml}</div></div>`;
 }
 
-function mergeSyncedMainChatMessages(data: ChatPCData, ctxInfo: any): { changed: boolean; newestBotIm: ImMessage | null } {
-  if (!data.chatSyncEnabled || !Array.isArray(ctxInfo.validMessages) || !ctxInfo.validMessages.length) {
+/**
+ * Extract MySpace / AIM / MSN message blocks from a main-chat RP reply.
+ * Handles structured `From: ... / Sent: ... / Subject: ...` blocks (even multiple per reply)
+ * as well as `[AIM]`, `[MSN]`, `[MySpace]` or plain synced chat texts.
+ */
+function extractChatImBlocks(
+  rawContent: string,
+  defaultSender: string,
+  hasActiveImThread: boolean,
+): Array<{ sender: string; text: string }> {
+  // Preserve line breaks while stripping <think> blocks and HTML tags
+  let text = String(rawContent || '')
+    .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '')
+    .replace(/<(?:reasoning|analysis|status|tracker|hud)\b[^>]*>[\s\S]*?<\/(?:reasoning|analysis|status|tracker|hud)\s*>/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|blockquote)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\r/g, '')
+    .trim();
+
+  if (!text) return [];
+
+  // 1. Check for one or more MySpace-style "From: ... Subject: ..." blocks
+  const fromRe = /(?:^|\n)\s*[*_>]*\s*From:\s*([^\n*]+)[*_]*\s*\n(?:[*_>\s]*Sent:\s*[^\n]+\n)?(?:[*_>\s]*Subject:\s*([^\n*]+)[*_]*\s*\n)?/gi;
+  const matches = [...text.matchAll(fromRe)];
+  if (matches.length > 0) {
+    const blocks: Array<{ sender: string; text: string }> = [];
+    for (let i = 0; i < matches.length; i++) {
+      const m = matches[i];
+      const start = (m.index ?? 0) + m[0].length;
+      const end = i + 1 < matches.length ? (matches[i + 1].index ?? text.length) : text.length;
+      const sender = String(m[1] || defaultSender).replace(/[*_]/g, '').trim().slice(0, 36) || defaultSender;
+      const subject = String(m[2] || '').replace(/[*_]/g, '').trim();
+
+      // Trim trailing out-of-message narration paragraphs (e.g. "A second, shorter message pings...")
+      let body = text.slice(start, end).trim();
+      const paras = body
+        .split(/\n{2,}/)
+        .map((p) => p.replace(/^>\s*/gm, '').replace(/[*_]/g, '').trim())
+        .filter(Boolean);
+      const kept = paras.filter((p, idx) => {
+        if (idx === 0) return true;
+        return !/^(?:a second|another|moments later|seconds later|the screen|his message|her message|the inbox)/i.test(p);
+      });
+      body = (kept.length ? kept : paras).join('\n\n').slice(0, 420);
+      if (body) {
+        blocks.push({
+          sender,
+          text: subject ? `[${subject}] ${body}` : body,
+        });
+      }
+    }
+    if (blocks.length > 0) return blocks;
+  }
+
+  // 2. Fallback: explicit AIM / MSN / MySpace / Inbox / Text cues, or active IM thread
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const hasCue =
+    /^\[?(?:aim|msn|im|myspace|text|msg|dm)/i.test(flat) ||
+    /\b(?:myspace|aim|msn|inbox|instant message|bulletin|sent you a message|message pings)\b/i.test(flat) ||
+    hasActiveImThread;
+
+  if (!hasCue) return [];
+  const stripped = flat.replace(/^\[?(?:aim|msn|im|myspace|text|msg|dm)[^\]]*\]?:?\s*/i, '').trim() || flat;
+  return [{ sender: defaultSender, text: stripped.slice(0, 360) }];
+}
+
+function mergeSyncedMainChatMessages(
+  data: ChatPCData,
+  ctxInfo: any,
+  forceScan = false,
+): { changed: boolean; newestBotIm: ImMessage | null } {
+  if ((!data.chatSyncEnabled && !forceScan) || !Array.isArray(ctxInfo.validMessages) || !ctxInfo.validMessages.length) {
     return { changed: false, newestBotIm: null };
   }
 
@@ -483,16 +554,17 @@ function mergeSyncedMainChatMessages(data: ChatPCData, ctxInfo: any): { changed:
   const existingIds = new Set(data.im.map((m) => m.id));
   let startIdx = 0;
 
-  if (data.lastSyncedChatMsgId) {
+  if (!forceScan && data.lastSyncedChatMsgId) {
     const found = msgs.findIndex((m: any) => String(m.id) === data.lastSyncedChatMsgId);
     if (found >= 0) startIdx = found + 1;
-    else startIdx = Math.max(0, msgs.length - 4);
+    else startIdx = Math.max(0, msgs.length - 6);
   } else {
-    startIdx = Math.max(0, msgs.length - 2);
+    startIdx = Math.max(0, msgs.length - 6);
   }
 
   let changed = false;
   let newestBotIm: ImMessage | null = null;
+  const hasActiveImThread = data.im.some((x) => !x.fromChat);
 
   for (let i = startIdx; i < msgs.length; i++) {
     const m = msgs[i];
@@ -504,32 +576,27 @@ function mergeSyncedMainChatMessages(data: ChatPCData, ctxInfo: any): { changed:
       continue;
     }
 
-    const syncId = `chat_sync_${mid}`;
-    if (existingIds.has(syncId)) {
-      data.lastSyncedChatMsgId = mid;
-      continue;
-    }
-
     const isUser = String(m.role || '').toLowerCase() === 'user';
-    const cleaned = cleanProse(raw);
-    if (!cleaned) continue;
+    const defaultSender = isUser ? (data.myProfile.displayName || ctxInfo.userName) : (m.name || ctxInfo.characterName);
+    const blocks = extractChatImBlocks(raw, defaultSender, hasActiveImThread);
 
-    const looksLikeText = /^\[?(?:aim|msn|im|text|msg)/i.test(cleaned) || data.im.some((x) => !x.fromChat);
-    if (looksLikeText) {
-      const stripped = cleaned.replace(/^\[?(?:aim|msn|im|text|msg)[^\]]*\]?:?\s*/i, '').trim() || cleaned;
+    blocks.forEach((blk, idx) => {
+      const syncId = `chat_sync_${mid}_${idx}`;
+      if (existingIds.has(syncId)) return;
       const imItem: ImMessage = {
         id: syncId,
-        sender: isUser ? (data.myProfile.displayName || ctxInfo.userName) : (m.name || ctxInfo.characterName),
+        sender: blk.sender,
         isUser,
-        text: stripped.slice(0, 320),
+        text: blk.text,
         fromChat: true,
-        createdAt: Date.now(),
+        createdAt: Date.now() + idx * 500,
       };
       data.im.push(imItem);
       existingIds.add(syncId);
       changed = true;
       if (!isUser) newestBotIm = imItem;
-    }
+    });
+
     data.lastSyncedChatMsgId = mid;
   }
 
@@ -1064,7 +1131,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
         const data = await readChatData(chatId, info.characterName, info.userName, userId);
         if (!data.chatSyncEnabled) { ok({ toast: null }); break; }
 
-        const merged = mergeSyncedMainChatMessages(data, info);
+        const merged = mergeSyncedMainChatMessages(data, info, false);
         if (merged.changed) await writeChatData(chatId, data, userId);
 
         const toast = settings.imToastEnabled && merged.newestBotIm
@@ -1076,6 +1143,17 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
             }
           : null;
         ok({ data, toast });
+        break;
+      }
+
+      case 'rpc06_pull_from_chat': {
+        const chatId = String(payload.chatId || '');
+        if (!chatId) throw new Error('Open a chat first.');
+        const info = await getChatContext(chatId, userId);
+        const data = await readChatData(chatId, info.characterName, info.userName, userId);
+        const merged = mergeSyncedMainChatMessages(data, info, true);
+        if (merged.changed) await writeChatData(chatId, data, userId);
+        ok({ data, pulled: merged.changed });
         break;
       }
 
