@@ -1,11 +1,11 @@
 /**
- * LumiOS '06 (v2.3.0) — Lumiverse Spindle Frontend
+ * LumiOS '06 (v2.3.2) — Lumiverse Spindle Frontend (Freeze & Performance Fix)
  *
- * Lightweight 2006 desktop PC launched from your Chat Composer (zero sidebar tabs!):
- * - Single & Bulk Delete for MySpace Inbox & Messenger messages (+ auto-sync on regen/swipe)
- * - Deletable & scrollable My Posts feed on My Page
- * - Winamp '06 with clear per-track Delete, Clear All, Restore Defaults, & local MP3 upload
- * - Crisp WebP uploads for Profile Pics (512px), Post Photos (960px), & Wallpapers (1080px)
+ * - Converts base64 images to lightweight `blob:` URLs in memory so `innerHTML` and CSS
+ *   never stall mobile browsers with multi-hundred-KB data URIs
+ * - Lazy-loads the character library only when you open Edit Top Friends / Group Room
+ * - Deduplicates overlapping `loadPC()` calls and wraps rendering in `try/catch`
+ *   so the screen can never freeze or get stuck
  */
 
 const PC_ICON_SVG =
@@ -91,7 +91,6 @@ const RANDOM_06_FRIENDS = [
   { name: 'pixel.bunny', emoji: '🐰' },
 ];
 
-// Retro WebAudio synth placeholders (no copyrighted audio files bundled)
 const DEFAULT_PLAYLIST: TrackItem[] = [
   { id: 't1', title: 'Welcome to the Black Parade', artist: 'My Chemical Romance', bpm: 112, notes: [587.33, 554.37, 493.88, 392.0, 440.0, 493.88, 440.0, 392.0], wave: 'triangle' },
   { id: 't2', title: 'Mr. Brightside', artist: 'The Killers', bpm: 148, notes: [554.37, 554.37, 493.88, 440.0, 369.99, 440.0, 493.88, 440.0], wave: 'sawtooth' },
@@ -109,7 +108,6 @@ const EIGHTBALL_ANSWERS = [
 ];
 
 const STYLE_CSS = `
-/* ---------- Circular PC-Icon-Only Floating Pill ---------- */
 #rpc06_pill {
   position: fixed !important; z-index: 3540 !important;
   width: 38px !important; height: 38px !important; padding: 0 !important;
@@ -123,7 +121,6 @@ const STYLE_CSS = `
 #rpc06_pill[hidden] { display: none !important; }
 #rpc06_pill:active { transform: scale(0.92) !important; }
 
-/* ---------- MSN 2006 Notification Toast ---------- */
 #rpc06_toast {
   position: fixed !important; right: 12px !important; bottom: 76px !important; z-index: 41300 !important;
   width: 268px !important; max-width: calc(100vw - 24px) !important;
@@ -150,7 +147,6 @@ const STYLE_CSS = `
 #rpc06_toast .t-msg { font-size: 11px !important; color: #222 !important; line-height: 1.3 !important; display: -webkit-box !important; -webkit-line-clamp: 2 !important; -webkit-box-orient: vertical !important; overflow: hidden !important; margin-top: 2px !important; }
 #rpc06_toast .t-cta { font-size: 9.5px !important; color: #2563eb !important; font-weight: 700 !important; margin-top: 3px !important; }
 
-/* ---------- Lightweight Monitor Overlay (GPU-Only, Zero Backdrop Blur) ---------- */
 #rpc06_overlay {
   position: fixed !important; inset: 0 !important; z-index: 41200 !important;
   background: rgba(5, 8, 16, 0.78) !important;
@@ -189,7 +185,6 @@ const STYLE_CSS = `
   #rpc06_overlay .pc-shell { max-width: 100% !important; height: 92dvh !important; max-height: 92dvh !important; border-radius: 14px 14px 0 0 !important; border-bottom: 0 !important; }
 }
 
-/* Wallpapers */
 #rpc06_overlay .pc-desktop { position: relative !important; flex: 1 !important; min-height: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: column !important; background-size: cover !important; background-position: center !important; }
 #rpc06_overlay .pc-desktop[data-wp="bliss"] { background: radial-gradient(ellipse 140% 45% at 50% 102%, #4a9e38 0%, #6abf4b 42%, transparent 43%), radial-gradient(ellipse 90% 35% at 85% 96%, #3f8f2f 0%, #58b03c 48%, transparent 50%), linear-gradient(180deg, #2b7de9 0%, #6cb2f7 48%, #c7e5ff 74%, #6abf4b 75%) !important; }
 #rpc06_overlay .pc-desktop[data-wp="midnight"] { background: radial-gradient(circle at 20% 20%, rgba(56,189,248,0.22), transparent 50%), linear-gradient(180deg, #0f1b3d 0%, #1d3a7a 55%, #0c1733 100%) !important; }
@@ -202,7 +197,6 @@ const STYLE_CSS = `
 #rpc06_overlay .pc-icon-img { width: 40px !important; height: 40px !important; border-radius: 8px !important; display: grid !important; place-items: center !important; font-size: 21px !important; background: linear-gradient(145deg, rgba(255,255,255,0.32), rgba(0,0,0,0.22)) !important; border: 1px solid rgba(255,255,255,0.42) !important; box-shadow: 0 3px 8px rgba(0,0,0,0.32) !important; }
 #rpc06_overlay .pc-icon span { font-size: 10.5px !important; font-weight: 700 !important; line-height: 1.15 !important; text-shadow: 0 1px 3px rgba(0,0,0,0.95) !important; }
 
-/* XP Window */
 #rpc06_overlay .pc-win {
   position: absolute !important; inset: 5px !important; display: flex !important; flex-direction: column !important;
   border-radius: 8px 8px 4px 4px !important; border: 2px solid #0054e3 !important; background: #ece9d8 !important; color: #111 !important;
@@ -227,7 +221,6 @@ const STYLE_CSS = `
 #rpc06_overlay .xp-btn.pink { background: linear-gradient(180deg, #ec4899, #be185d) !important; color: #fff !important; border-color: #831843 !important; }
 #rpc06_overlay .xp-btn.danger { background: linear-gradient(180deg, #ef4444, #b91c1c) !important; color: #fff !important; border-color: #7f1d1d !important; }
 
-/* Taskbar */
 #rpc06_overlay .pc-taskbar { height: 36px !important; flex: none !important; display: flex !important; align-items: center !important; justify-content: space-between !important; background: linear-gradient(180deg, #245edb 0%, #3f8cf3 9%, #245edb 18%, #245edb 92%, #1941a5 100%) !important; border-top: 1px solid #5aa3ff !important; padding-right: 6px !important; }
 #rpc06_overlay .pc-start { height: 100% !important; padding: 0 13px 0 9px !important; border: 0 !important; border-radius: 0 12px 12px 0 !important; background: linear-gradient(180deg, #43b038 0%, #52b747 15%, #37922d 88%, #287520 100%) !important; box-shadow: inset 0 1px 0 #8ee283, 2px 0 4px rgba(0,0,0,0.3) !important; color: #fff !important; font-family: Tahoma, sans-serif !important; font-size: 13px !important; font-weight: 800 !important; font-style: italic !important; display: flex !important; align-items: center !important; gap: 5px !important; cursor: pointer !important; }
 #rpc06_overlay .pc-task-mid { flex: 1 !important; min-width: 0 !important; display: flex !important; align-items: center !important; gap: 5px !important; padding: 0 7px !important; overflow: hidden !important; }
@@ -235,7 +228,6 @@ const STYLE_CSS = `
 #rpc06_overlay .pc-tray { display: flex !important; align-items: center !important; gap: 6px !important; padding: 3px 7px !important; border-radius: 3px !important; background: linear-gradient(180deg, #0f88e8, #1298f3) !important; border-left: 1px solid #0b5bb5 !important; color: #fff !important; font-size: 10.5px !important; font-weight: 700 !important; }
 #rpc06_overlay .pc-tray-x { width: 22px !important; height: 22px !important; border-radius: 3px !important; border: 1px solid rgba(255,255,255,0.65) !important; background: #d4371d !important; color: #fff !important; font-size: 12px !important; font-weight: 800 !important; display: grid !important; place-items: center !important; cursor: pointer !important; }
 
-/* ---------- MySpace '06 + 10 Themes ---------- */
 #rpc06_overlay .ie-bar { display: flex !important; align-items: center !important; gap: 5px !important; padding: 5px 8px !important; background: #ece9d8 !important; border-bottom: 1px solid #b5b0a0 !important; }
 #rpc06_overlay .ie-url { flex: 1 !important; min-width: 0 !important; background: #fff !important; border: 1px solid #7f9db9 !important; padding: 3px 6px !important; font-size: 10.5px !important; color: #222 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
 
@@ -298,7 +290,6 @@ const STYLE_CSS = `
 #rpc06_overlay .ms-chip { padding: 3px 7px !important; border-radius: 3px !important; border: 1px solid #999 !important; background: #f3f4f6 !important; color: #111 !important; font-size: 10px !important; font-weight: 700 !important; cursor: pointer !important; }
 #rpc06_overlay .ms-chip.on { background: #2563eb !important; color: #fff !important; border-color: #1d4ed8 !important; }
 
-/* Messenger & Group Chat */
 #rpc06_overlay .im-wrap { display: flex !important; flex-direction: column !important; height: 100% !important; background: #ece9d8 !important; }
 #rpc06_overlay .im-away { padding: 6px 9px !important; background: #fffbe6 !important; border-bottom: 1px solid #e5d896 !important; font-size: 10.5px !important; color: #5c4b00 !important; display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 6px !important; flex-wrap: wrap !important; }
 #rpc06_overlay .im-log { flex: 1 !important; min-height: 150px !important; overflow-y: auto !important; padding: 10px !important; background: #fff !important; margin: 7px !important; border: 1px solid #7f9db9 !important; display: flex !important; flex-direction: column !important; gap: 7px !important; font-size: 12px !important; color: #111 !important; }
@@ -311,7 +302,6 @@ const STYLE_CSS = `
 #rpc06_overlay .im-nudge-line { text-align: center !important; font-size: 10.5px !important; font-weight: 700 !important; color: #d97706 !important; font-style: italic !important; padding: 3px 0 !important; flex: 1 !important; }
 #rpc06_overlay .im-bar { display: flex !important; gap: 5px !important; padding: 0 7px 7px !important; }
 
-/* Winamp '06 */
 #rpc06_overlay .wa-wrap { background: #1c1e26 !important; color: #d6e4ff !important; min-height: 100% !important; padding: 10px !important; display: flex !important; flex-direction: column !important; gap: 9px !important; font-family: "Courier New", monospace !important; }
 #rpc06_overlay .wa-screen { background: #07110a !important; border: 2px inset #4b5563 !important; padding: 10px !important; color: #4ade80 !important; display: flex !important; flex-direction: column !important; gap: 6px !important; }
 #rpc06_overlay .wa-eq { display: flex !important; align-items: flex-end !important; gap: 3px !important; height: 22px !important; }
@@ -323,7 +313,6 @@ const STYLE_CSS = `
 #rpc06_overlay .wa-track.on { border-color: #4ade80 !important; color: #4ade80 !important; }
 #rpc06_overlay .wa-del-btn { background: rgba(239,68,68,0.16) !important; border: 1px solid rgba(239,68,68,0.5) !important; color: #fca5a5 !important; border-radius: 3px !important; padding: 2px 7px !important; font-size: 10px !important; font-weight: 800 !important; cursor: pointer !important; flex: none !important; }
 
-/* Magic 8-Ball, Notepad, Control Panel */
 #rpc06_overlay .eb-wrap { min-height: 100% !important; padding: 14px !important; background: radial-gradient(circle at 50% 25%, #2e1065, #09090b) !important; color: #f5f3ff !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: 12px !important; text-align: center !important; }
 #rpc06_overlay .eb-orb { width: 148px !important; height: 148px !important; border-radius: 50% !important; background: radial-gradient(circle at 32% 28%, #3f3f46 0%, #111115 55%, #000 100%) !important; border: 2px solid #52525b !important; display: grid !important; place-items: center !important; box-shadow: 0 12px 26px rgba(0,0,0,0.6) !important; }
 #rpc06_overlay .eb-tri { width: 88px !important; height: 88px !important; border-radius: 50% !important; background: radial-gradient(circle, #1e3a8a, #0b1338) !important; border: 2px solid #3b82f6 !important; display: grid !important; place-items: center !important; padding: 8px !important; font-size: 10.5px !important; font-weight: 800 !important; color: #bfdbfe !important; line-height: 1.2 !important; }
@@ -348,7 +337,7 @@ function formatStamp(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-function compressImageFile(file: File, maxDim = 960, quality = 0.88): Promise<string> {
+function compressImageFile(file: File, maxDim = 720, quality = 0.82): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read image'));
@@ -478,6 +467,27 @@ export function setup(ctx: any) {
   let seq = 0;
   const pending = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void }>();
 
+  // Convert large base64 data URIs into tiny `blob:` URLs once so innerHTML/CSS never freezes mobile GPUs
+  const blobCache = new Map<string, string>();
+  function toDisplayUrl(src: string): string {
+    if (!src || !src.startsWith('data:image/')) return src;
+    const hit = blobCache.get(src);
+    if (hit) return hit;
+    try {
+      const comma = src.indexOf(',');
+      if (comma < 0) return src;
+      const mime = src.slice(5, src.indexOf(';')) || 'image/webp';
+      const bin = atob(src.slice(comma + 1));
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([arr], { type: mime }));
+      blobCache.set(src, url);
+      return url;
+    } catch {
+      return src;
+    }
+  }
+
   const unsubBackend = ctx.onBackendMessage((msg: any) => {
     if (!msg || msg.type !== 'rpc06_res' || !msg.reqId) return;
     const entry = pending.get(msg.reqId);
@@ -487,7 +497,7 @@ export function setup(ctx: any) {
     else entry.reject(new Error(msg.error || 'Request failed'));
   });
 
-  function rpc(type: string, payload: Record<string, unknown> = {}, timeoutMs = 20000): Promise<any> {
+  function rpc(type: string, payload: Record<string, unknown> = {}, timeoutMs = 18000): Promise<any> {
     const reqId = `pc06_${Date.now()}_${++seq}`;
     return new Promise((resolve, reject) => {
       const timer = timeoutMs > 0
@@ -520,10 +530,10 @@ export function setup(ctx: any) {
   let botMsBgUrl = '';
   let playlist: TrackItem[] = DEFAULT_PLAYLIST.map((t) => ({ ...t }));
   try {
-    customWpUrl = localStorage.getItem(WP_IMG_KEY) || '';
-    myPfpUrl = localStorage.getItem(MY_PFP_KEY) || '';
-    myMsBgUrl = localStorage.getItem(MY_BG_KEY) || '';
-    botMsBgUrl = localStorage.getItem(BOT_BG_KEY) || '';
+    customWpUrl = toDisplayUrl(localStorage.getItem(WP_IMG_KEY) || '');
+    myPfpUrl = toDisplayUrl(localStorage.getItem(MY_PFP_KEY) || '');
+    myMsBgUrl = toDisplayUrl(localStorage.getItem(MY_BG_KEY) || '');
+    botMsBgUrl = toDisplayUrl(localStorage.getItem(BOT_BG_KEY) || '');
     const savedPl = localStorage.getItem(PLAYLIST_KEY);
     if (savedPl) {
       const parsed = JSON.parse(savedPl);
@@ -665,10 +675,13 @@ export function setup(ctx: any) {
   window.addEventListener('keydown', onKeyDown);
 
   let isOpen = false;
+  let loadingPC = false;
+  let loadingChars = false;
   let activeApp: AppId = 'desktop';
   let msTab: MySpaceTab = 'bot';
   let currentChatId: string | null = null;
   let connections: Array<{ id: string; name: string; provider: string; model: string; isDefault: boolean }> = [];
+  let libraryChars: Array<{ id: string; name: string; imageId?: string | null }> | null = null;
   let settings = { connectionId: '', slangMode: 'y2k', wallpaper: 'bliss' as WallpaperId, imToastEnabled: true };
   let info: any = null;
   let data: any = {
@@ -725,6 +738,20 @@ export function setup(ctx: any) {
     }
     if (target === 'my') return Array.isArray(data.myTopFriends) ? data.myTopFriends : (info?.defaultMyFriends || []);
     return Array.isArray(data.botTopFriends) ? data.botTopFriends : (info?.defaultBotFriends || []);
+  }
+
+  async function ensureLibraryChars() {
+    if (libraryChars !== null || loadingChars) return;
+    loadingChars = true;
+    try {
+      const res = await rpc('rpc06_list_chars', {}, 12000);
+      libraryChars = Array.isArray(res?.libraryChars) ? res.libraryChars : [];
+    } catch {
+      libraryChars = [];
+    } finally {
+      loadingChars = false;
+      if (isOpen && friendsTarget) renderWindow(true);
+    }
   }
 
   function renderFriendsGrid(list: any[]): string {
@@ -804,7 +831,7 @@ export function setup(ctx: any) {
 
   function renderFriendsEditor(target: 'bot' | 'my' | 'group'): string {
     const list = getActiveFriends(target);
-    const lib = info?.libraryChars || [];
+    const lib = libraryChars;
     const title = target === 'group' ? '👥 Group Chat Room Members (up to 8)' : `👥 Edit ${target === 'my' ? 'My' : "Bot's"} Top Friends (up to 8)`;
     return `
       <div class="ms-panel">
@@ -820,13 +847,16 @@ export function setup(ctx: any) {
           <button type="button" class="xp-btn blue" data-act="addCustomFriend" data-target="${target}">Add</button>
           <button type="button" class="xp-btn pink" data-act="addRandomFriend" data-target="${target}">🎲 Random</button>
         </div>
-        ${lib.length ? `
-          <div>
-            <div style="font-size:10px;font-weight:700;margin-bottom:4px;">Pick from your Lumiverse Characters (${lib.length})</div>
-            <div class="ms-chip-grid" style="max-height:110px;overflow-y:auto;">
-              ${lib.map((c: any) => `<button type="button" class="ms-chip${list.some((x: any) => x.id === c.id) ? ' on' : ''}" data-add-lib-friend="${esc(c.id)}" data-target="${target}">+ ${esc(c.name)}</button>`).join('')}
-            </div>
-          </div>` : ''}
+        <div>
+          <div style="font-size:10px;font-weight:700;margin-bottom:4px;">Pick from your Lumiverse Characters ${lib ? `(${lib.length})` : '(loading…)'}</div>
+          ${lib === null
+            ? `<span style="font-size:10px;color:#666;">Loading character list…</span>`
+            : lib.length
+              ? `<div class="ms-chip-grid" style="max-height:110px;overflow-y:auto;">
+                  ${lib.map((c: any) => `<button type="button" class="ms-chip${list.some((x: any) => x.id === c.id) ? ' on' : ''}" data-add-lib-friend="${esc(c.id)}" data-target="${target}">+ ${esc(c.name)}</button>`).join('')}
+                </div>`
+              : `<span style="font-size:10px;color:#666;">No characters found.</span>`}
+        </div>
       </div>
     `;
   }
@@ -885,7 +915,7 @@ export function setup(ctx: any) {
               </div>
             `;
           }).join('')
-        : `<div style="color:var(--ms-muted);font-style:italic;">Your MySpace Inbox is empty. Tap <b>↻ Pull from Chat</b> to grab <i>From: / Date: / Subject:</i> cards from your roleplay, or send a message below!</div>`;
+        : `<div style="color:var(--ms-muted);font-style:italic;">Your MySpace Inbox is empty. Tap <b>↻ Pull</b> to grab MySpace/IM cards from your roleplay, or send a message below!</div>`;
 
       contentHtml = `
         <div class="ms-wrap">
@@ -936,21 +966,26 @@ export function setup(ctx: any) {
       const myBlinkies = (data.myDecor?.blinkies || []).map((id: string) => BLINKIES.find((b) => b.id === id)).filter(Boolean);
       const isPlayingMy = audio.playingId === 'profile_my';
       const postsHtml = (data.myPosts || []).length
-        ? data.myPosts.map((p: any) => `
-            <div class="ms-bul">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                <div class="ms-bul-subj" style="margin:0;">${esc(p.subject)}</div>
-                <button type="button" class="ms-del-mini" data-del-post="${esc(p.id)}" title="Delete post">🗑 Del</button>
+        ? data.myPosts.map((p: any) => {
+            const photoDisplay = p.photoUrl ? toDisplayUrl(p.photoUrl) : '';
+            return `
+              <div class="ms-bul">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <div class="ms-bul-subj" style="margin:0;">${esc(p.subject)}</div>
+                  <button type="button" class="ms-del-mini" data-del-post="${esc(p.id)}" title="Delete post">🗑 Del</button>
+                </div>
+                <div class="ms-bul-date">${esc(formatStamp(p.createdAt))}</div>
+                ${photoDisplay ? `<img class="ms-post-photo" src="${photoDisplay}" alt="" loading="lazy" />` : ''}
+                ${p.body ? `<div style="margin-bottom:6px;">${esc(p.body)}</div>` : ''}
+                <div style="display:flex;flex-direction:column;gap:4px;">
+                  ${(p.comments || []).map((c: any) => `<div class="ms-cmt"><span class="ms-cmt-who">${esc(c.author)}:</span><span>${esc(c.text)}</span></div>`).join('')}
+                </div>
               </div>
-              <div class="ms-bul-date">${esc(formatStamp(p.createdAt))}</div>
-              ${p.photoUrl ? `<img class="ms-post-photo" src="${p.photoUrl}" alt="" />` : ''}
-              ${p.body ? `<div style="margin-bottom:6px;">${esc(p.body)}</div>` : ''}
-              <div style="display:flex;flex-direction:column;gap:4px;">
-                ${(p.comments || []).map((c: any) => `<div class="ms-cmt"><span class="ms-cmt-who">${esc(c.author)}:</span><span>${esc(c.text)}</span></div>`).join('')}
-              </div>
-            </div>
-          `).join('')
+            `;
+          }).join('')
         : `<div style="color:var(--ms-muted);font-style:italic;">Post a status or picture above—${esc(charName)}, your Top Friends, and random 2006 MySpace NPCs will comment!</div>`;
+
+      const draftPhotoDisplay = draftPostPhoto ? toDisplayUrl(draftPostPhoto) : '';
 
       contentHtml = `
         ${data.myDecor?.marquee ? `<div class="ms-marquee">✦ ${esc(data.myDecor.marquee)} ✦</div>` : ''}
@@ -999,10 +1034,10 @@ export function setup(ctx: any) {
             <textarea class="ms-input" id="up_body" rows="2" maxlength="500" placeholder="What's on your mind?"></textarea>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
               <label class="xp-btn" style="cursor:pointer;">📷 Add Pic<input type="file" id="up_photo_file" accept="image/*" style="display:none;" /></label>
-              ${draftPostPhoto ? `<button type="button" class="xp-btn" data-act="clearDraftPhoto">× Remove Pic</button>` : ''}
+              ${draftPhotoDisplay ? `<button type="button" class="xp-btn" data-act="clearDraftPhoto">× Remove Pic</button>` : ''}
             </div>
-            ${draftPostPhoto ? `
-              <img class="ms-post-photo" src="${draftPostPhoto}" alt="" style="max-height:160px !important;" />
+            ${draftPhotoDisplay ? `
+              <img class="ms-post-photo" src="${draftPhotoDisplay}" alt="" style="max-height:160px !important;" />
               <input type="text" class="ms-input" id="up_caption" value="${esc(draftPostCaption)}" maxlength="180" placeholder="(Optional) Describe the pic so char & NPCs react to it!" />
             ` : ''}
             <button type="button" class="xp-btn blue" data-act="submitUserPost" ${busy || !currentChatId ? 'disabled' : ''}>${busy ? 'Posting & waiting for comments…' : '★ Post to MySpace'}</button>
@@ -1130,7 +1165,7 @@ export function setup(ctx: any) {
         <div class="im-away">
           <span><b>Away:</b> ${esc(data.profile?.awayMsg || 'online')}</span>
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
-            <button type="button" class="xp-btn" data-act="pullChat" ${busy || !currentChatId ? 'disabled' : ''} style="padding:2px 6px !important;font-size:10px !important;" title="Pull MySpace/IM cards from main chat">↻ Pull</button>
+            <button type="button" class="xp-btn" data-act="pullChat" ${busy || !currentChatId ? 'disabled' : ''} style="padding:2px 6px !important;font-size:10px !important;">↻ Pull</button>
             ${imList.length ? `<button type="button" class="xp-btn ${bulkSelectMode ? 'pink' : ''}" data-act="toggleBulkIm" style="padding:2px 6px !important;font-size:10px !important;">☑ Select</button>` : ''}
             <button type="button" class="xp-btn ${data.chatSyncEnabled ? 'blue' : ''}" data-act="toggleChatSync" ${!currentChatId ? 'disabled' : ''} style="padding:2px 7px !important;font-size:10px !important;">${data.chatSyncEnabled ? '🔗 2-Way: ON' : '🔗 2-Way: OFF'}</button>
             ${imList.length ? `<button type="button" class="xp-btn" data-act="clearIm" style="padding:2px 6px !important;font-size:10px !important;">Clear</button>` : ''}
@@ -1243,77 +1278,83 @@ export function setup(ctx: any) {
   }
 
   function renderWindow(preserveScroll = true) {
-    applyWallpaper();
-    if (activeApp === 'desktop') {
-      winEl.classList.remove('open');
-      taskMidEl.innerHTML = '';
-      lastRenderedApp = 'desktop';
-      return;
-    }
-
-    const charName = info?.characterName || 'Character';
-    let nextHtml = '';
-
-    if (activeApp === 'myspace') {
-      winTitleEl.textContent = "Internet Explorer — MySpace '06";
-      nextHtml = renderMySpaceHtml();
-    } else if (activeApp === 'messenger') {
-      winTitleEl.textContent = `Messenger — ${charName}`;
-      nextHtml = renderMessengerHtml();
-    } else if (activeApp === 'winamp') {
-      winTitleEl.textContent = "Winamp '06";
-      nextHtml = renderWinampHtml();
-    } else if (activeApp === 'eightball') {
-      winTitleEl.textContent = 'Magic 8-Ball.exe';
-      nextHtml = `
-        <div class="eb-wrap">
-          <div style="font-size:12px;opacity:0.85;">Ask the Magic 8-Ball anything about your RP…</div>
-          <div class="eb-orb"><div class="eb-tri">${esc(eightBallAns)}</div></div>
-          <div class="ms-post-row" style="width:100%;max-width:320px;">
-            <input type="text" class="ms-input" id="eb_q" placeholder="Will they confess tonight?" />
-            <button type="button" class="xp-btn pink" data-act="shake8">Shake!</button>
-          </div>
-        </div>
-      `;
-    } else if (activeApp === 'notepad') {
-      winTitleEl.textContent = 'Notepad — scratchpad.txt';
-      nextHtml = `<textarea class="np-area" id="np_area" placeholder="Jot down secret plot ideas or lyrics…">${esc(data.notes || '')}</textarea>`;
-    } else {
-      winTitleEl.textContent = "Control Panel — LumiOS '06";
-      nextHtml = renderControlPanelHtml();
-    }
-
-    const appChanged = lastRenderedApp !== activeApp;
-    const htmlChanged = nextHtml !== lastRenderedHtml;
-
-    if (htmlChanged) {
-      const prevScroll = preserveScroll && !appChanged ? winBodyEl.scrollTop : 0;
-      winBodyEl.innerHTML = nextHtml;
-      lastRenderedHtml = nextHtml;
-
-      if (activeApp === 'messenger' && !bulkSelectMode) {
-        const log = winBodyEl.querySelector('#im_log');
-        if (log) log.scrollTop = log.scrollHeight;
-      } else if (activeApp === 'myspace' && msTab === 'group') {
-        const log = winBodyEl.querySelector('#gc_log');
-        if (log) log.scrollTop = log.scrollHeight;
-      } else {
-        winBodyEl.scrollTop = prevScroll;
+    try {
+      applyWallpaper();
+      if (activeApp === 'desktop') {
+        winEl.classList.remove('open');
+        taskMidEl.innerHTML = '';
+        lastRenderedApp = 'desktop';
+        return;
       }
+
+      const charName = info?.characterName || 'Character';
+      let nextHtml = '';
+
+      if (activeApp === 'myspace') {
+        winTitleEl.textContent = "Internet Explorer — MySpace '06";
+        nextHtml = renderMySpaceHtml();
+      } else if (activeApp === 'messenger') {
+        winTitleEl.textContent = `Messenger — ${charName}`;
+        nextHtml = renderMessengerHtml();
+      } else if (activeApp === 'winamp') {
+        winTitleEl.textContent = "Winamp '06";
+        nextHtml = renderWinampHtml();
+      } else if (activeApp === 'eightball') {
+        winTitleEl.textContent = 'Magic 8-Ball.exe';
+        nextHtml = `
+          <div class="eb-wrap">
+            <div style="font-size:12px;opacity:0.85;">Ask the Magic 8-Ball anything about your RP…</div>
+            <div class="eb-orb"><div class="eb-tri">${esc(eightBallAns)}</div></div>
+            <div class="ms-post-row" style="width:100%;max-width:320px;">
+              <input type="text" class="ms-input" id="eb_q" placeholder="Will they confess tonight?" />
+              <button type="button" class="xp-btn pink" data-act="shake8">Shake!</button>
+            </div>
+          </div>
+        `;
+      } else if (activeApp === 'notepad') {
+        winTitleEl.textContent = 'Notepad — scratchpad.txt';
+        nextHtml = `<textarea class="np-area" id="np_area" placeholder="Jot down secret plot ideas or lyrics…">${esc(data.notes || '')}</textarea>`;
+      } else {
+        winTitleEl.textContent = "Control Panel — LumiOS '06";
+        nextHtml = renderControlPanelHtml();
+      }
+
+      const appChanged = lastRenderedApp !== activeApp;
+      const htmlChanged = nextHtml !== lastRenderedHtml;
+
+      if (htmlChanged) {
+        const prevScroll = preserveScroll && !appChanged ? winBodyEl.scrollTop : 0;
+        winBodyEl.innerHTML = nextHtml;
+        lastRenderedHtml = nextHtml;
+
+        if (activeApp === 'messenger' && !bulkSelectMode) {
+          const log = winBodyEl.querySelector('#im_log');
+          if (log) log.scrollTop = log.scrollHeight;
+        } else if (activeApp === 'myspace' && msTab === 'group') {
+          const log = winBodyEl.querySelector('#gc_log');
+          if (log) log.scrollTop = log.scrollHeight;
+        } else {
+          winBodyEl.scrollTop = prevScroll;
+        }
+      }
+
+      lastRenderedApp = activeApp;
+      winEl.classList.add('open');
+
+      const shortLbl: Record<Exclude<AppId, 'desktop'>, string> = {
+        myspace: "🌐 MySpace '06",
+        messenger: '💬 Messenger',
+        winamp: '🎵 Winamp',
+        eightball: '🎱 8-Ball',
+        notepad: '📝 Notepad',
+        control: '⚙️ Control Panel',
+      };
+      taskMidEl.innerHTML = `<button type="button" class="pc-task-item" data-act="desktop">${shortLbl[activeApp]}</button>`;
+    } catch (err: any) {
+      console.error("[LumiOS '06] Render error:", err);
+      winBodyEl.innerHTML = `<div class="cp-err" style="margin:12px;">Something went wrong rendering this window: ${esc(err?.message || err)}</div>`;
+      winEl.classList.add('open');
     }
-
-    lastRenderedApp = activeApp;
-    winEl.classList.add('open');
-
-    const shortLbl: Record<Exclude<AppId, 'desktop'>, string> = {
-      myspace: "🌐 MySpace '06",
-      messenger: '💬 Messenger',
-      winamp: '🎵 Winamp',
-      eightball: '🎱 8-Ball',
-      notepad: '📝 Notepad',
-      control: '⚙️ Control Panel',
-    };
-    taskMidEl.innerHTML = `<button type="button" class="pc-task-item" data-act="desktop">${shortLbl[activeApp]}</button>`;
   }
 
   async function saveDecor(target: 'bot' | 'my', patch: any) {
@@ -1323,10 +1364,7 @@ export function setup(ctx: any) {
     else data.botDecor = next;
     renderWindow(true);
     if (!currentChatId) return;
-    try {
-      const res = await rpc('rpc06_save_decor', { chatId: currentChatId, target, decor: next }, 12000);
-      if (res?.data) data = res.data;
-    } catch {}
+    void rpc('rpc06_save_decor', { chatId: currentChatId, target, decor: next }, 12000).catch(() => {});
   }
 
   async function saveFriends(target: 'bot' | 'my' | 'group', list: any[]) {
@@ -1335,14 +1373,13 @@ export function setup(ctx: any) {
     else data.botTopFriends = list;
     renderWindow(true);
     if (!currentChatId) return;
-    try {
-      const res = await rpc('rpc06_save_friends', { chatId: currentChatId, target, friends: list }, 12000);
-      if (res?.data) data = res.data;
-    } catch {}
+    void rpc('rpc06_save_friends', { chatId: currentChatId, target, friends: list }, 12000).catch(() => {});
   }
 
   async function loadPC() {
+    if (loadingPC) return;
     if (!currentChatId) currentChatId = detectChatIdFromUrl();
+    loadingPC = true;
     try {
       const res = await rpc('rpc06_load', { chatId: currentChatId || '' }, 15000);
       connections = Array.isArray(res?.connections) ? res.connections : [];
@@ -1350,12 +1387,17 @@ export function setup(ctx: any) {
       info = res?.info || null;
       if (res?.data) data = res.data;
       errText = '';
-    } catch (err: any) { errText = err?.message || String(err); }
-    renderWindow(true);
+    } catch (err: any) {
+      errText = err?.message || String(err);
+    } finally {
+      loadingPC = false;
+      if (isOpen) renderWindow(true);
+    }
   }
 
   function openPC(startApp?: AppId) {
     isOpen = true;
+    busy = false;
     if (startApp) activeApp = startApp;
     overlay.classList.add('open');
     startClock();
@@ -1365,6 +1407,7 @@ export function setup(ctx: any) {
 
   function closePC() {
     isOpen = false;
+    busy = false;
     overlay.classList.remove('open');
     stopClock();
     audio.stop();
@@ -1402,7 +1445,7 @@ export function setup(ctx: any) {
       const id = delImBtn.dataset.delIm!;
       selectedImIds.delete(id);
       const res = await rpc('rpc06_delete_im', { chatId: currentChatId, ids: [id] }, 12000).catch(() => null);
-      if (res?.data) data = res.data;
+      if (Array.isArray(res?.im)) data.im = res.im;
       renderWindow(true);
       return;
     }
@@ -1411,7 +1454,7 @@ export function setup(ctx: any) {
     if (delPostBtn && currentChatId) {
       const postId = delPostBtn.dataset.delPost!;
       const res = await rpc('rpc06_delete_post', { chatId: currentChatId, postId }, 12000).catch(() => null);
-      if (res?.data) data = res.data;
+      if (Array.isArray(res?.myPosts)) data.myPosts = res.myPosts;
       renderWindow(true);
       return;
     }
@@ -1445,6 +1488,7 @@ export function setup(ctx: any) {
       friendsTarget = friendsTarget === t ? null : t;
       decorTarget = null;
       renderWindow(true);
+      if (friendsTarget) void ensureLibraryChars();
       return;
     }
 
@@ -1494,7 +1538,7 @@ export function setup(ctx: any) {
         list.splice(existingIdx, 1);
         void saveFriends(t, list);
       } else if (list.length < 8) {
-        const ch = (info?.libraryChars || []).find((c: any) => c.id === cid);
+        const ch = (libraryChars || []).find((c: any) => c.id === cid);
         if (ch) void saveFriends(t, [...list, ch]);
       }
       return;
@@ -1524,7 +1568,8 @@ export function setup(ctx: any) {
     if (setSongBtn && currentChatId && playlist[trackIdx]) {
       const tr = playlist[trackIdx];
       const res = await rpc('rpc06_set_song', { chatId: currentChatId, target: setSongBtn.dataset.setSong, songTitle: tr.title, songArtist: tr.artist, songUrl: tr.audioUrl || '' }, 12000).catch(() => null);
-      if (res?.data) data = res.data;
+      if (res?.profile) data.profile = res.profile;
+      if (res?.myProfile) data.myProfile = res.myProfile;
       renderWindow(true);
       return;
     }
@@ -1571,7 +1616,7 @@ export function setup(ctx: any) {
       selectedImIds.clear();
       bulkSelectMode = false;
       const res = await rpc('rpc06_delete_im', { chatId: currentChatId, ids }, 12000).catch(() => null);
-      if (res?.data) data = res.data;
+      if (Array.isArray(res?.im)) data.im = res.im;
       renderWindow(true);
     }
     else if (act === 'toggleSparkles') {
@@ -1624,7 +1669,7 @@ export function setup(ctx: any) {
       };
       editingMyInfo = false;
       const res = await rpc('rpc06_save_my_profile', { chatId: currentChatId, myProfile }, 12000).catch(() => null);
-      if (res?.data) data = res.data;
+      if (res?.myProfile) data.myProfile = res.myProfile;
       renderWindow(true);
     }
     else if (act === 'submitUserPost' && currentChatId && !busy) {
@@ -1641,7 +1686,8 @@ export function setup(ctx: any) {
           photoUrl: draftPostPhoto,
           photoCaption: caption,
         }, 0);
-        if (res?.data) data = res.data;
+        if (Array.isArray(res?.myPosts)) data.myPosts = res.myPosts;
+        if (res?.myProfile) data.myProfile = res.myProfile;
         draftPostPhoto = '';
         draftPostCaption = '';
       } catch (err: any) { errText = err?.message || String(err); }
@@ -1649,8 +1695,12 @@ export function setup(ctx: any) {
     }
     else if (act === 'syncMySpace' && currentChatId && !busy) {
       busy = true; errText = ''; renderWindow(true);
-      try { const res = await rpc('rpc06_myspace_sync', { chatId: currentChatId }, 0); if (res?.data) data = res.data; }
-      catch (err: any) { errText = err?.message || String(err); }
+      try {
+        const res = await rpc('rpc06_myspace_sync', { chatId: currentChatId }, 0);
+        if (res?.profile) data.profile = res.profile;
+        if (Array.isArray(res?.bulletins)) data.bulletins = res.bulletins;
+        if (Array.isArray(res?.wall)) data.wall = res.wall;
+      } catch (err: any) { errText = err?.message || String(err); }
       finally { busy = false; renderWindow(true); }
     }
     else if (act === 'postWall' && currentChatId && !busy) {
@@ -1658,8 +1708,10 @@ export function setup(ctx: any) {
       const text = inp?.value?.trim() || '';
       if (!text) return;
       busy = true; errText = ''; renderWindow(true);
-      try { const res = await rpc('rpc06_wall_post', { chatId: currentChatId, text }, 0); if (res?.data) data = res.data; }
-      catch (err: any) { errText = err?.message || String(err); }
+      try {
+        const res = await rpc('rpc06_wall_post', { chatId: currentChatId, text }, 0);
+        if (Array.isArray(res?.wall)) data.wall = res.wall;
+      } catch (err: any) { errText = err?.message || String(err); }
       finally { busy = false; renderWindow(true); }
     }
     else if (act === 'sendGroup' && currentChatId && !busy) {
@@ -1667,13 +1719,15 @@ export function setup(ctx: any) {
       const text = inp?.value?.trim() || '';
       if (!text) return;
       busy = true; errText = ''; renderWindow(true);
-      try { const res = await rpc('rpc06_group_send', { chatId: currentChatId, text }, 0); if (res?.data) data = res.data; }
-      catch (err: any) { errText = err?.message || String(err); }
+      try {
+        const res = await rpc('rpc06_group_send', { chatId: currentChatId, text }, 0);
+        if (Array.isArray(res?.groupChat)) data.groupChat = res.groupChat;
+      } catch (err: any) { errText = err?.message || String(err); }
       finally { busy = false; renderWindow(true); }
     }
     else if (act === 'clearGroup' && currentChatId) {
       const res = await rpc('rpc06_clear_group', { chatId: currentChatId }, 12000).catch(() => null);
-      if (res?.data) data = res.data;
+      if (Array.isArray(res?.groupChat)) data.groupChat = res.groupChat;
       renderWindow(false);
     }
     else if ((act === 'sendIm' || act === 'nudge') && currentChatId && !busy) {
@@ -1685,7 +1739,7 @@ export function setup(ctx: any) {
       busy = true; errText = ''; renderWindow(true);
       try {
         const res = await rpc('rpc06_im_send', { chatId: currentChatId, text, isNudge }, 0);
-        if (res?.data) data = res.data;
+        if (Array.isArray(res?.im)) data.im = res.im;
         if (res?.botIm && !isOpen) showMsnToast(res.botIm.sender, res.botIm.text, res.characterImageId);
       } catch (err: any) { errText = err?.message || String(err); }
       finally { busy = false; renderWindow(true); }
@@ -1694,7 +1748,7 @@ export function setup(ctx: any) {
       busy = true; errText = ''; bulkSelectMode = false; selectedImIds.clear(); renderWindow(true);
       try {
         const res = await rpc('rpc06_pull_from_chat', { chatId: currentChatId }, 15000);
-        if (res?.data) data = res.data;
+        if (Array.isArray(res?.im)) data.im = res.im;
       } catch (err: any) { errText = err?.message || String(err); }
       finally { busy = false; renderWindow(true); }
     }
@@ -1702,7 +1756,7 @@ export function setup(ctx: any) {
       bulkSelectMode = false;
       selectedImIds.clear();
       const res = await rpc('rpc06_clear_im', { chatId: currentChatId }, 12000).catch(() => null);
-      if (res?.data) data = res.data;
+      if (Array.isArray(res?.im)) data.im = res.im;
       renderWindow(false);
     }
     else if (act === 'waPlay' && playlist[trackIdx]) {
@@ -1790,8 +1844,9 @@ export function setup(ctx: any) {
       const f = (t as HTMLInputElement).files?.[0];
       if (!f) return;
       try {
-        customWpUrl = await compressImageFile(f, 1080, 0.86);
-        try { localStorage.setItem(WP_IMG_KEY, customWpUrl); } catch {}
+        const dataUri = await compressImageFile(f, 840, 0.8);
+        try { localStorage.setItem(WP_IMG_KEY, dataUri); } catch {}
+        customWpUrl = toDisplayUrl(dataUri);
         settings.wallpaper = 'custom';
         void rpc('rpc06_save_settings', { settings: { wallpaper: 'custom' } }, 12000).catch(() => {});
         renderWindow(true);
@@ -1800,15 +1855,16 @@ export function setup(ctx: any) {
       const f = (t as HTMLInputElement).files?.[0];
       if (!f) return;
       try {
-        myPfpUrl = await compressImageFile(f, 512, 0.9);
-        try { localStorage.setItem(MY_PFP_KEY, myPfpUrl); } catch {}
+        const dataUri = await compressImageFile(f, 384, 0.86);
+        try { localStorage.setItem(MY_PFP_KEY, dataUri); } catch {}
+        myPfpUrl = toDisplayUrl(dataUri);
         renderWindow(true);
       } catch {}
     } else if (t?.id === 'up_photo_file') {
       const f = (t as HTMLInputElement).files?.[0];
       if (!f) return;
       try {
-        draftPostPhoto = await compressImageFile(f, 960, 0.88);
+        draftPostPhoto = await compressImageFile(f, 720, 0.82);
         renderWindow(true);
       } catch {}
     } else if (t?.id === 'dec_bg_file') {
@@ -1816,9 +1872,10 @@ export function setup(ctx: any) {
       const f = inp.files?.[0];
       if (!f) return;
       try {
-        const url = await compressImageFile(f, 1080, 0.85);
-        if (inp.dataset.target === 'my') { myMsBgUrl = url; try { localStorage.setItem(MY_BG_KEY, url); } catch {} }
-        else { botMsBgUrl = url; try { localStorage.setItem(BOT_BG_KEY, url); } catch {} }
+        const dataUri = await compressImageFile(f, 840, 0.8);
+        const blobUrl = toDisplayUrl(dataUri);
+        if (inp.dataset.target === 'my') { myMsBgUrl = blobUrl; try { localStorage.setItem(MY_BG_KEY, dataUri); } catch {} }
+        else { botMsBgUrl = blobUrl; try { localStorage.setItem(BOT_BG_KEY, dataUri); } catch {} }
         renderWindow(true);
       } catch {}
     } else if (t?.id === 'wa_upload') {
@@ -1863,9 +1920,9 @@ export function setup(ctx: any) {
     if (!data.chatSyncEnabled && !isOpen) return;
     void rpc('rpc06_sync_chat_turn', { chatId: cid }, 12000)
       .then((res) => {
-        if (res?.data) data = res.data;
+        if (Array.isArray(res?.im)) data.im = res.im;
         if (showToast && res?.toast && !isOpen) showMsnToast(res.toast.sender, res.toast.text, res.toast.imageId);
-        if (isOpen) renderWindow(true);
+        if (isOpen && Array.isArray(res?.im)) renderWindow(true);
       })
       .catch(() => {});
   };
@@ -1895,6 +1952,10 @@ export function setup(ctx: any) {
     audio.destroy();
     if (noteSaveTimer) clearTimeout(noteSaveTimer);
     if (toastTimer) clearTimeout(toastTimer);
+    for (const url of blobCache.values()) {
+      try { URL.revokeObjectURL(url); } catch {}
+    }
+    blobCache.clear();
     window.removeEventListener('resize', onResize);
     window.removeEventListener('keydown', onKeyDown);
     unsubBackend?.();
@@ -1908,4 +1969,4 @@ export function setup(ctx: any) {
     overlay.remove();
     styleEl.remove();
   };
-  }
+}
