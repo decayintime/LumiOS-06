@@ -73,6 +73,8 @@ interface UserPost {
   id: string;
   subject: string;
   body: string;
+  photoUrl?: string;
+  photoCaption?: string;
   createdAt: number;
   comments: WallComment[];
 }
@@ -461,6 +463,29 @@ function slangRule(mode: SlangMode): string {
     : "Keep the writing grounded and natural in each character's normal voice—still formatted for a 2006 MySpace page or group chat, just without forced 2006 slang.";
 }
 
+function escapeHtml(s: string): string {
+  return String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] || c));
+}
+
+/**
+ * Format a synced AIM/MSN message as a cute, compact 2006 retro IM HTML bubble
+ * so it renders adorably inside your main Lumiverse chat.
+ */
+function formatCuteImHtml(sender: string, text: string, isUser: boolean, isNudge: boolean): string {
+  const barBg = isUser
+    ? 'linear-gradient(90deg,#ec4899,#f472b6)'
+    : 'linear-gradient(90deg,#2563eb,#60a5fa)';
+  const borderCol = isUser ? '#f472b6' : '#60a5fa';
+  const bodyBg = isUser ? '#fff5fa' : '#f0f7ff';
+  const nameCol = isUser ? '#be185d' : '#1d4ed8';
+  const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const bodyHtml = isNudge
+    ? `<div style="font-style:italic;font-weight:700;color:#d97706;">🔔 ${escapeHtml(sender)} just sent a Nudge!</div>`
+    : `<div style="color:#1f2937;line-height:1.4;word-break:break-word;"><b style="color:${nameCol};">${escapeHtml(sender)}:</b> ${escapeHtml(text)}</div>`;
+
+  return `<div data-lumios-im="1" style="max-width:340px;margin:4px 0;border:1.5px solid ${borderCol};border-radius:9px;overflow:hidden;font-family:Tahoma,Verdana,sans-serif;font-size:12px;box-shadow:0 3px 10px rgba(0,0,0,0.22);background:${bodyBg};"><div style="display:flex;justify-content:space-between;align-items:center;padding:3px 8px;background:${barBg};color:#fff;font-size:10px;font-weight:800;letter-spacing:0.03em;"><span>💬 AIM / MSN '06</span><span style="opacity:0.9;">${escapeHtml(timeStr)}</span></div><div style="padding:7px 9px;">${bodyHtml}</div></div>`;
+}
+
 /**
  * Pull any recent AIM/MSN-tagged messages or replies written straight from the main Lumiverse chat
  * into the Messenger timeline when Two-Way Chat Sync is ON.
@@ -655,32 +680,23 @@ Reply in-character as a short MySpace wall comment (1–3 sentences max). Output
 
   const res = await spindle.generate.quiet({
     messages: [{ role: 'user', content: prompt }],
-    parameters: { temperature: 0.85 },
-    ...(connId ? { connection_id: connId } : {}),
-    ...uOpt,
-  });
-
-  const replyText = cleanProse(String(res?.content || '')).replace(/^["']|["']$/g, '').trim();
-  if (replyText) {
-    data.wall.unshift({
-      id: `wc_${Date.now()}_c`,
-      author: ctxInfo.characterName,
-      isUser: false,
-      text: replyText.slice(0, 360),
-      createdAt: Date.now(),
-    });
-  }
-
-  data.wall = data.wall.slice(0, 40);
-  await writeChatData(chatId, data, userId);
-  return data;
-}
-
-async function createUserPost(chatId: string, subject: string, body: string, userId?: string) {
+async function createUserPost(
+  chatId: string,
+  subject: string,
+  body: string,
+  photoUrl: string,
+  photoCaption: string,
+  userId?: string,
+) {
   const uOpt = userId ? { userId } : {};
   const cleanBody = String(body || '').trim().slice(0, 500);
-  const cleanSubj = String(subject || '').trim().slice(0, 80) || 'new post ★';
-  if (!cleanBody) throw new Error('Write something to post on your MySpace first!');
+  const cleanSubj = String(subject || '').trim().slice(0, 80) || (photoUrl ? 'new pic ★' : 'new post ★');
+  const cleanCaption = String(photoCaption || '').trim().slice(0, 180);
+  const safePhoto =
+    typeof photoUrl === 'string' && photoUrl.startsWith('data:image/') && photoUrl.length <= 120_000
+      ? photoUrl
+      : '';
+  if (!cleanBody && !safePhoto) throw new Error('Write something or attach a picture to post!');
 
   const [ctxInfo, connections, settings] = await Promise.all([
     getChatContext(chatId, userId),
@@ -695,25 +711,32 @@ async function createUserPost(chatId: string, subject: string, body: string, use
     .map((f) => f.name);
   const commenters = [...new Set([ctxInfo.characterName, ...friendsPool])].slice(0, 6);
 
+  const photoNote = safePhoto
+    ? `\nAttached Picture: YES${cleanCaption ? ` — Photo shows: "${cleanCaption}"` : ' — (a cute/aesthetic selfie or candid snapshot)'}`
+    : '';
+
   const prompt = `${displayUser} just posted a new update on their 2006 MySpace page!
 ${ctxInfo.personality ? `\nMain character (${ctxInfo.characterName}) notes:\n${ctxInfo.personality}\n` : ''}
 Recent roleplay context:
 <scene>
-${ctxInfo.transcript.slice(-1400)}
+${ctxInfo.transcript.slice(-1200)}
 </scene>
 
 ${displayUser}'s MySpace post:
 Subject: "${cleanSubj}"
-Body: "${cleanBody}"
+Body: "${cleanBody || '(posted a picture)'}"${photoNote}
 
-Available commenters (from ${displayUser}'s Top Friends): ${commenters.join(', ')}
+Known friends: ${commenters.join(', ')}
 
 Style: ${slangRule(settings.slangMode)}
 Match the language of the post/scene.
-Generate 2 to 3 short, fun MySpace comments reacting to ${displayUser}'s post. Make sure ${ctxInfo.characterName} leaves one of the comments, and 1–2 other Top Friends chime in!
+Generate 3 to 4 short, fun MySpace comments reacting to ${displayUser}'s post${safePhoto ? ' and picture' : ''}:
+- 1 comment MUST be from ${ctxInfo.characterName} (strictly in-character!).
+- 1 comment from one of their known Top Friends (if any).
+- 1 to 2 comments from random 2006 MySpace NPCs / mutuals with authentic 2006 screennames (e.g. "xX_starlight_Xx", "sk8r_dan06", "cherry.kiss", "DJ_Kuro", etc.) hyping up the post or pic!
 
 Return ONLY valid JSON matching this shape (no markdown fences):
-{"comments":[{"author":"Name from list","text":"1–2 sentence comment"}]}`;
+{"comments":[{"author":"Name or 2006 handle","text":"1–2 sentence comment"}]}`;
 
   const res = await spindle.generate.quiet({
     messages: [{ role: 'user', content: prompt }],
@@ -741,12 +764,14 @@ Return ONLY valid JSON matching this shape (no markdown fences):
     id: `up_${now}_${Math.random().toString(36).slice(2, 6)}`,
     subject: cleanSubj,
     body: cleanBody,
+    ...(safePhoto ? { photoUrl: safePhoto } : {}),
+    ...(cleanCaption ? { photoCaption: cleanCaption } : {}),
     createdAt: now,
     comments,
   };
 
   data.myPosts.unshift(post);
-  data.myPosts = data.myPosts.slice(0, 30);
+  data.myPosts = data.myPosts.slice(0, 15);
   data.myProfile.hits = (data.myProfile.hits || 420) + Math.floor(Math.random() * 14) + 2;
   await writeChatData(chatId, data, userId);
   return data;
@@ -888,7 +913,7 @@ async function sendImMessage(chatId: string, userText: string, isNudge: boolean,
       const appendedU = await spindle.chat.appendMessage(chatId, {
         role: 'user',
         name: displayUser,
-        content: `[AIM/MSN] ${clean}`,
+        content: formatCuteImHtml(displayUser, clean, true, isNudge),
         metadata: { lumios_06_origin: true },
       });
       if (appendedU?.id) data.lastSyncedChatMsgId = String(appendedU.id);
@@ -936,7 +961,7 @@ Write ONE short, punchy instant message reply (1–2 brief lines, like a real 20
           role: 'assistant',
           name: ctxInfo.characterName,
           characterId: ctxInfo.characterId || undefined,
-          content: `[AIM/MSN] ${botIm.text}`,
+          content: formatCuteImHtml(ctxInfo.characterName, botIm.text, false, false),
           metadata: { lumios_06_origin: true },
         });
         if (appendedC?.id) data.lastSyncedChatMsgId = String(appendedC.id);
@@ -1178,7 +1203,14 @@ spindle.onFrontendMessage(async (payload: any, userId?: string, frontendSessionI
       case 'rpc06_user_post': {
         const chatId = String(payload.chatId || '');
         if (!chatId) throw new Error('Open a chat first.');
-        const data = await createUserPost(chatId, String(payload.subject || ''), String(payload.body || ''), userId);
+        const data = await createUserPost(
+          chatId,
+          String(payload.subject || ''),
+          String(payload.body || ''),
+          String(payload.photoUrl || ''),
+          String(payload.photoCaption || ''),
+          userId,
+        );
         ok({ data });
         break;
       }
