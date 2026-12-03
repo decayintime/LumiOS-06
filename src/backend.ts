@@ -1,13 +1,11 @@
 /**
- * LumiOS '06 (v2.1.0) — Lumiverse Spindle Backend
+ * LumiOS '06 (v2.2.0) — Lumiverse Spindle Backend
  *
- * - Multi-character MySpace Group Chat: pick ANY characters from your Lumiverse
- *   library (each keeping their real personality!) + custom/random 2006 friends
- * - Deep MySpace Decor: 10 themes + custom accent/card colors, fonts, borders,
- *   glitter sparkles, marquee, blinkies, and custom CSS for BOTH your page & bot's page
- * - AIM / MSN Messenger with optional 2-Way Chat Sync (messages mirror to/from
- *   your main Lumiverse chat, plus live MSN notification pings)
- * - Operator-scoped safe: forwards `userId` and replies with `frontendSessionId`
+ * - Photo posts on My Profile with comments from {{char}}, Top Friends, & random 2006 NPCs
+ * - Cute 2006 retro HTML IM bubbles when 2-Way Chat Sync mirrors texts into main chat
+ * - Multi-character MySpace Group Chat using each Lumiverse character's real personality
+ * - 10 MySpace themes + deep customizer for both My Profile and Bot's Page
+ * - Lightweight & operator-scoped safe (`userId` + `frontendSessionId`)
  */
 
 declare const spindle: any;
@@ -15,16 +13,7 @@ declare const spindle: any;
 type SlangMode = 'y2k' | 'natural';
 type WallpaperId = 'bliss' | 'midnight' | 'pink06' | 'matrix' | 'custom';
 type MySpaceTheme =
-  | 'classic'
-  | 'scene'
-  | 'y2k'
-  | 'goth'
-  | 'pastel'
-  | 'cyber'
-  | 'mcbling'
-  | 'grunge'
-  | 'vapor'
-  | 'coquette';
+  | 'classic' | 'scene' | 'y2k' | 'goth' | 'pastel' | 'cyber' | 'mcbling' | 'grunge' | 'vapor' | 'coquette';
 type MySpaceFont = 'verdana' | 'comic' | 'mono' | 'serif' | 'impact';
 type MySpaceBorder = 'solid' | 'dashed' | 'dotted' | 'double' | 'groove';
 
@@ -217,6 +206,10 @@ function cleanProse(raw: string): string {
   return t.replace(/\s+/g, ' ').trim();
 }
 
+function escapeHtml(s: string): string {
+  return String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] || c));
+}
+
 function dataKey(chatId: string): string {
   return `pc06/${String(chatId).replace(/[^\w.-]/g, '_')}.json`;
 }
@@ -348,14 +341,14 @@ async function getChatContext(chatId: string, userId?: string) {
   try { chat = await spindle.chats.get(chatId); } catch {}
   if (!chat) {
     try {
-      const all = await spindle.chats.list({ limit: 200, offset: 0, ...uOpt });
+      const all = await spindle.chats.list({ limit: 120, offset: 0, ...uOpt });
       chat = (all?.data || []).find((c: any) => String(c.id) === String(chatId)) || null;
     } catch {}
   }
 
   let allChars: any[] = [];
   try {
-    const res = await spindle.characters.list({ limit: 150, offset: 0, ...uOpt });
+    const res = await spindle.characters.list({ limit: 120, offset: 0, ...uOpt });
     allChars = Array.isArray(res?.data) ? res.data : [];
   } catch {}
 
@@ -367,9 +360,9 @@ async function getChatContext(chatId: string, userId?: string) {
 
   let messages: any[] = [];
   try {
-    messages = await spindle.chat.getMessages(chatId, { tail: 18, light: true });
+    messages = await spindle.chat.getMessages(chatId, { tail: 16, light: true });
   } catch {
-    try { messages = await spindle.chat.getMessages(chatId, { tail: 18 }); } catch {}
+    try { messages = await spindle.chat.getMessages(chatId, { tail: 16 }); } catch {}
   }
 
   const valid = (Array.isArray(messages) ? messages : [])
@@ -392,7 +385,7 @@ async function getChatContext(chatId: string, userId?: string) {
 
   const libraryChars: FriendItem[] = allChars
     .filter((c) => c && c.name)
-    .slice(0, 80)
+    .slice(0, 60)
     .map((c) => ({
       id: String(c.id),
       name: String(c.name),
@@ -406,12 +399,12 @@ async function getChatContext(chatId: string, userId?: string) {
   ];
 
   const transcript = valid
-    .slice(-14)
+    .slice(-12)
     .map((m) => {
       const spk = String(m.role).toLowerCase() === 'user'
         ? (m.name || userName)
         : (m.name || characterName);
-      return `${spk}: ${cleanProse(m.content).slice(0, 700)}`;
+      return `${spk}: ${cleanProse(m.content).slice(0, 650)}`;
     })
     .join('\n\n');
 
@@ -419,7 +412,7 @@ async function getChatContext(chatId: string, userId?: string) {
     characterId: charId,
     characterName,
     characterImageId: character?.image_id ? String(character.image_id) : null,
-    personality: String(character?.personality || character?.description || '').slice(0, 800),
+    personality: String(character?.personality || character?.description || '').slice(0, 750),
     userName,
     charById,
     libraryChars,
@@ -463,13 +456,8 @@ function slangRule(mode: SlangMode): string {
     : "Keep the writing grounded and natural in each character's normal voice—still formatted for a 2006 MySpace page or group chat, just without forced 2006 slang.";
 }
 
-function escapeHtml(s: string): string {
-  return String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] || c));
-}
-
 /**
- * Format a synced AIM/MSN message as a cute, compact 2006 retro IM HTML bubble
- * so it renders adorably inside your main Lumiverse chat.
+ * Cute 2006 retro AIM/MSN HTML bubble for messages mirrored into the main Lumiverse chat.
  */
 function formatCuteImHtml(sender: string, text: string, isUser: boolean, isNudge: boolean): string {
   const barBg = isUser
@@ -486,10 +474,6 @@ function formatCuteImHtml(sender: string, text: string, isUser: boolean, isNudge
   return `<div data-lumios-im="1" style="max-width:340px;margin:4px 0;border:1.5px solid ${borderCol};border-radius:9px;overflow:hidden;font-family:Tahoma,Verdana,sans-serif;font-size:12px;box-shadow:0 3px 10px rgba(0,0,0,0.22);background:${bodyBg};"><div style="display:flex;justify-content:space-between;align-items:center;padding:3px 8px;background:${barBg};color:#fff;font-size:10px;font-weight:800;letter-spacing:0.03em;"><span>💬 AIM / MSN '06</span><span style="opacity:0.9;">${escapeHtml(timeStr)}</span></div><div style="padding:7px 9px;">${bodyHtml}</div></div>`;
 }
 
-/**
- * Pull any recent AIM/MSN-tagged messages or replies written straight from the main Lumiverse chat
- * into the Messenger timeline when Two-Way Chat Sync is ON.
- */
 function mergeSyncedMainChatMessages(data: ChatPCData, ctxInfo: any): { changed: boolean; newestBotIm: ImMessage | null } {
   if (!data.chatSyncEnabled || !Array.isArray(ctxInfo.validMessages) || !ctxInfo.validMessages.length) {
     return { changed: false, newestBotIm: null };
@@ -515,8 +499,7 @@ function mergeSyncedMainChatMessages(data: ChatPCData, ctxInfo: any): { changed:
     const mid = String(m.id || '');
     const raw = String(m.content || '').trim();
     if (!mid || !raw) continue;
-    // Skip messages that were appended BY LumiOS '06 itself (already in data.im)
-    if (m.metadata?.lumios_06_origin) {
+    if (m.metadata?.lumios_06_origin || raw.includes('data-lumios-im="1"')) {
       data.lastSyncedChatMsgId = mid;
       continue;
     }
@@ -531,7 +514,6 @@ function mergeSyncedMainChatMessages(data: ChatPCData, ctxInfo: any): { changed:
     const cleaned = cleanProse(raw);
     if (!cleaned) continue;
 
-    // Only mirror messages into IM if they look like a text/IM reply OR if the last IM was synced to chat
     const looksLikeText = /^\[?(?:aim|msn|im|text|msg)/i.test(cleaned) || data.im.some((x) => !x.fromChat);
     if (looksLikeText) {
       const stripped = cleaned.replace(/^\[?(?:aim|msn|im|text|msg)[^\]]*\]?:?\s*/i, '').trim() || cleaned;
@@ -551,7 +533,7 @@ function mergeSyncedMainChatMessages(data: ChatPCData, ctxInfo: any): { changed:
     data.lastSyncedChatMsgId = mid;
   }
 
-  if (data.im.length > 80) data.im = data.im.slice(-80);
+  if (data.im.length > 60) data.im = data.im.slice(-60);
   return { changed, newestBotIm };
 }
 
@@ -630,7 +612,7 @@ Return ONLY valid JSON (no markdown fences, no commentary) with this exact shape
       body: String(parsed.bulletin.body).trim().slice(0, 500),
       createdAt: now,
     });
-    data.bulletins = data.bulletins.slice(0, 25);
+    data.bulletins = data.bulletins.slice(0, 20);
   }
 
   if (parsed.wallComment?.text) {
@@ -641,7 +623,7 @@ Return ONLY valid JSON (no markdown fences, no commentary) with this exact shape
       text: String(parsed.wallComment.text).trim().slice(0, 320),
       createdAt: now,
     });
-    data.wall = data.wall.slice(0, 40);
+    data.wall = data.wall.slice(0, 30);
   }
 
   await writeChatData(chatId, data, userId);
@@ -669,7 +651,7 @@ async function postWallComment(chatId: string, userText: string, userId?: string
 ${ctxInfo.personality ? `\nCharacter notes:\n${ctxInfo.personality}\n` : ''}
 Recent roleplay context:
 <scene>
-${ctxInfo.transcript.slice(-1600)}
+${ctxInfo.transcript.slice(-1400)}
 </scene>
 
 ${displayUser} commented on your MySpace wall:
@@ -680,6 +662,27 @@ Reply in-character as a short MySpace wall comment (1–3 sentences max). Output
 
   const res = await spindle.generate.quiet({
     messages: [{ role: 'user', content: prompt }],
+    parameters: { temperature: 0.85 },
+    ...(connId ? { connection_id: connId } : {}),
+    ...uOpt,
+  });
+
+  const replyText = cleanProse(String(res?.content || '')).replace(/^["']|["']$/g, '').trim();
+  if (replyText) {
+    data.wall.unshift({
+      id: `wc_${Date.now()}_c`,
+      author: ctxInfo.characterName,
+      isUser: false,
+      text: replyText.slice(0, 320),
+      createdAt: Date.now(),
+    });
+  }
+
+  data.wall = data.wall.slice(0, 30);
+  await writeChatData(chatId, data, userId);
+  return data;
+}
+
 async function createUserPost(
   chatId: string,
   subject: string,
@@ -719,7 +722,7 @@ async function createUserPost(
 ${ctxInfo.personality ? `\nMain character (${ctxInfo.characterName}) notes:\n${ctxInfo.personality}\n` : ''}
 Recent roleplay context:
 <scene>
-${ctxInfo.transcript.slice(-1200)}
+${ctxInfo.transcript.slice(-1100)}
 </scene>
 
 ${displayUser}'s MySpace post:
@@ -771,17 +774,12 @@ Return ONLY valid JSON matching this shape (no markdown fences):
   };
 
   data.myPosts.unshift(post);
-  data.myPosts = data.myPosts.slice(0, 15);
+  data.myPosts = data.myPosts.slice(0, 12);
   data.myProfile.hits = (data.myProfile.hits || 420) + Math.floor(Math.random() * 14) + 2;
   await writeChatData(chatId, data, userId);
   return data;
 }
 
-/**
- * Multi-character MySpace Group Chat: uses the custom `groupMembers` list
- * and injects each Lumiverse character's real personality notes so everyone
- * sounds genuinely like themselves!
- */
 async function sendGroupMessage(chatId: string, userText: string, userId?: string) {
   const uOpt = userId ? { userId } : {};
   const clean = String(userText || '').trim().slice(0, 320);
@@ -803,11 +801,10 @@ async function sendGroupMessage(chatId: string, userText: string, userId?: strin
         ? ctxInfo.defaultMyFriends
         : [{ id: ctxInfo.characterId || 'char', name: ctxInfo.characterName }];
 
-  // Pull brief personality notes for every Lumiverse character in the room!
   const castBios = membersList
     .map((m) => {
       const card = ctxInfo.charById.get(String(m.id));
-      const bio = card ? String(card.personality || card.description || '').replace(/\s+/g, ' ').trim().slice(0, 220) : '';
+      const bio = card ? String(card.personality || card.description || '').replace(/\s+/g, ' ').trim().slice(0, 200) : '';
       return bio ? `- ${m.name}: ${bio}` : `- ${m.name}`;
     })
     .join('\n');
@@ -822,7 +819,7 @@ async function sendGroupMessage(chatId: string, userText: string, userId?: strin
   });
 
   const recentLog = data.groupChat
-    .slice(-16)
+    .slice(-14)
     .map((m) => `${m.sender}: ${m.text}`)
     .join('\n');
 
@@ -833,7 +830,7 @@ ${castBios}
 
 Recent main-chat context (optional background):
 <scene>
-${ctxInfo.transcript.slice(-900)}
+${ctxInfo.transcript.slice(-800)}
 </scene>
 
 Group chat transcript:
@@ -873,17 +870,11 @@ Return ONLY valid JSON (no markdown fences):
       lastReply = { sender, text };
     });
 
-  data.groupChat = data.groupChat.slice(-90);
+  data.groupChat = data.groupChat.slice(-70);
   await writeChatData(chatId, data, userId);
   return { data, lastReply };
 }
 
-/**
- * AIM / MSN 1-on-1 Messenger — with optional Two-Way Chat Sync!
- * When `chatSyncEnabled` is ON, messages sent here are also appended cleanly
- * to the main Lumiverse chat so you can reply either from Messenger OR straight
- * from the Lumiverse chat input box.
- */
 async function sendImMessage(chatId: string, userText: string, isNudge: boolean, userId?: string) {
   const uOpt = userId ? { userId } : {};
   const clean = isNudge ? '*sent a Nudge!*' : String(userText || '').trim().slice(0, 280);
@@ -926,7 +917,7 @@ async function sendImMessage(chatId: string, userText: string, isNudge: boolean,
 ${ctxInfo.personality ? `\nCharacter notes:\n${ctxInfo.personality}\n` : ''}
 Recent roleplay context:
 <scene>
-${ctxInfo.transcript.slice(-1400)}
+${ctxInfo.transcript.slice(-1200)}
 </scene>
 
 Recent IM window:
@@ -969,12 +960,11 @@ Write ONE short, punchy instant message reply (1–2 brief lines, like a real 20
     }
   }
 
-  data.im = data.im.slice(-80);
+  data.im = data.im.slice(-60);
   await writeChatData(chatId, data, userId);
   return { data, botIm, characterImageId: ctxInfo.characterImageId };
 }
 
-// Optional Prompt Injection
 if (typeof spindle.registerInterceptor === 'function') {
   spindle.registerInterceptor(async (messages: any[], context: any) => {
     const chatId = context?.chatId ? String(context.chatId) : '';
@@ -993,7 +983,7 @@ if (typeof spindle.registerInterceptor === 'function') {
         parts.push(`Latest MySpace Bulletin ("${data.bulletins[0].subject}"): ${data.bulletins[0].body}`);
       }
       if (data.myPosts[0]) {
-        parts.push(`User's Latest MySpace Post ("${data.myPosts[0].subject}"): ${data.myPosts[0].body}`);
+        parts.push(`User's Latest MySpace Post ("${data.myPosts[0].subject}"): ${data.myPosts[0].body}${data.myPosts[0].photoCaption ? ` [Photo: ${data.myPosts[0].photoCaption}]` : ''}`);
       }
       if (data.wall.length) {
         const recentWall = data.wall.slice(0, 3).reverse().map((w) => `${w.author}: "${w.text}"`).join('\n');
