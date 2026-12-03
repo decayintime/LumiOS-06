@@ -1,13 +1,12 @@
 /**
- * LumiOS '06 (v2.2.1) — Lumiverse Spindle Frontend
+ * LumiOS '06 (v2.2.2) — Lumiverse Spindle Frontend
  *
  * Lightweight 2006 desktop PC launched from your Chat Composer (zero sidebar tabs!):
- * - MySpace '06: Bot's Page, My Page (custom PFP + photo posts + NPC comments),
- *   📬 Inbox (pulls `From: / Subject:` blocks from chat), & Multi-Char Group Chat
+ * - Crisp WebP/high-quality uploads for Profile Pics (512px), Post Photos (960px), & Wallpapers (1080px)
+ * - MySpace '06: Bot's Page, My Page, 📬 Inbox, & Multi-Char Group Chat
  * - 10 MySpace themes + Accent/Card colors, 5 Fonts, 5 Borders, Sparkles, Blinkies, & Custom CSS
  * - Winamp '06: real playable retro synth + MP3 upload + delete track + Restore Defaults
  * - AIM/MSN Messenger: Nudge!, 2-Way Chat Sync (cute retro HTML bubbles), & MSN Toast
- * - Magic 8-Ball, Notepad, Control Panel (custom wallpaper), & smooth GPU transitions
  */
 
 const PC_ICON_SVG =
@@ -99,13 +98,13 @@ const DEFAULT_PLAYLIST: TrackItem[] = [
   { id: 't3', title: 'Decode', artist: 'Paramore', bpm: 120, notes: [329.63, 392.0, 440.0, 493.88, 440.0, 392.0, 369.99, 329.63], wave: 'square' },
   { id: 't4', title: 'Bring Me to Life', artist: 'Evanescence', bpm: 108, notes: [329.63, 392.0, 369.99, 329.63, 293.66, 329.63, 392.0, 493.88], wave: 'sawtooth' },
   { id: 't5', title: 'Toxic', artist: 'Britney Spears', bpm: 142, notes: [523.25, 622.25, 698.46, 622.25, 587.33, 523.25, 493.88, 523.25], wave: 'square' },
-  { id: 't6', title: 'Sugar, We\'re Goin Down', artist: 'Fall Out Boy', bpm: 138, notes: [440.0, 440.0, 493.88, 554.37, 587.33, 554.37, 493.88, 440.0], wave: 'triangle' },
+  { id: 't6', title: "Sugar, We're Goin Down", artist: 'Fall Out Boy', bpm: 138, notes: [440.0, 440.0, 493.88, 554.37, 587.33, 554.37, 493.88, 440.0], wave: 'triangle' },
 ];
 
 const EIGHTBALL_ANSWERS = [
   'It is decidedly so ★', 'Ask again after 2 AM.', 'Definitely yes <3',
-  'Outlook hazy… check their MySpace.', 'Don\'t count on it lol',
-  '100% yes, no cap (2006 ed.)', 'They\'re definitely thinking about u.',
+  'Outlook hazy… check their MySpace.', "Don't count on it lol",
+  '100% yes, no cap (2006 ed.)', "They're definitely thinking about u.",
   'Signs point to drama.', 'Very doubtful :/', 'Yes — leave a wall comment!',
 ];
 
@@ -283,7 +282,7 @@ const STYLE_CSS = `
 #rpc06_overlay .ms-bul { border: 1px var(--ms-bstyle) var(--ms-border) !important; background: var(--ms-card) !important; padding: 7px 8px !important; }
 #rpc06_overlay .ms-bul-subj { font-weight: 800 !important; color: var(--ms-link) !important; margin-bottom: 2px !important; }
 #rpc06_overlay .ms-bul-date { font-size: 9.5px !important; color: var(--ms-muted) !important; margin-bottom: 4px !important; }
-#rpc06_overlay .ms-post-photo { width: 100% !important; max-height: 210px !important; object-fit: cover !important; border: 1px solid var(--ms-border) !important; margin: 5px 0 !important; display: block !important; background: #111 !important; }
+#rpc06_overlay .ms-post-photo { width: 100% !important; max-height: 260px !important; object-fit: cover !important; border: 1px solid var(--ms-border) !important; margin: 5px 0 !important; display: block !important; background: #111 !important; }
 #rpc06_overlay .ms-cmt { display: flex !important; flex-direction: column !important; gap: 2px !important; padding: 6px 7px !important; background: rgba(127,127,127,0.08) !important; border-left: 3px solid var(--ms-border) !important; }
 #rpc06_overlay .ms-cmt-who { font-weight: 800 !important; color: var(--ms-link) !important; font-size: 10.5px !important; }
 #rpc06_overlay .ms-post-row { display: flex !important; gap: 5px !important; }
@@ -343,7 +342,10 @@ function formatStamp(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-function compressImageFile(file: File, maxDim = 680, quality = 0.72): Promise<string> {
+/**
+ * High-clarity WebP (with JPEG fallback) resizer so uploads stay crisp on Retina phone screens.
+ */
+function compressImageFile(file: File, maxDim = 960, quality = 0.88): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read image'));
@@ -355,8 +357,14 @@ function compressImageFile(file: File, maxDim = 680, quality = 0.72): Promise<st
         const cv = document.createElement('canvas');
         cv.width = Math.max(1, Math.round(img.width * scale));
         cv.height = Math.max(1, Math.round(img.height * scale));
-        cv.getContext('2d')?.drawImage(img, 0, 0, cv.width, cv.height);
-        resolve(cv.toDataURL('image/jpeg', quality));
+        const g = cv.getContext('2d');
+        if (g) {
+          g.imageSmoothingEnabled = true;
+          g.imageSmoothingQuality = 'high';
+          g.drawImage(img, 0, 0, cv.width, cv.height);
+        }
+        const webp = cv.toDataURL('image/webp', quality);
+        resolve(webp.startsWith('data:image/webp') ? webp : cv.toDataURL('image/jpeg', quality));
       };
       img.src = String(reader.result || '');
     };
@@ -364,7 +372,6 @@ function compressImageFile(file: File, maxDim = 680, quality = 0.72): Promise<st
   });
 }
 
-// Lightweight Lazy Web Audio Engine (only created when Play or MSN chime runs)
 class RetroAudioEngine {
   private ac: AudioContext | null = null;
   private stepTimer: ReturnType<typeof setInterval> | null = null;
@@ -491,7 +498,6 @@ export function setup(ctx: any) {
     });
   }
 
-  // ---------- Composer Action ----------
   let composerAction: any = null;
   let unsubActionClick: (() => void) | null = null;
   if (typeof ctx.ui?.registerInputBarAction === 'function') {
@@ -505,7 +511,6 @@ export function setup(ctx: any) {
     if (typeof u === 'function') unsubActionClick = u;
   }
 
-  // ---------- Local Assets & Playlist ----------
   let customWpUrl = '';
   let myPfpUrl = '';
   let myMsBgUrl = '';
@@ -527,7 +532,6 @@ export function setup(ctx: any) {
     try { localStorage.setItem(PLAYLIST_KEY, JSON.stringify(playlist.filter((t) => !t.audioUrl))); } catch {}
   }
 
-  // ---------- Circular PC-Icon-Only Floating Pill ----------
   document.getElementById('rpc06_pill')?.remove();
   const pill = document.createElement('button');
   pill.id = 'rpc06_pill';
@@ -564,7 +568,6 @@ export function setup(ctx: any) {
   pill.addEventListener('pointercancel', () => { drag = null; });
   pill.addEventListener('click', () => { if (!moved) openPC(); });
 
-  // ---------- MSN Toast ----------
   document.getElementById('rpc06_toast')?.remove();
   const toastEl = document.createElement('div');
   toastEl.id = 'rpc06_toast';
@@ -600,7 +603,6 @@ export function setup(ctx: any) {
     openPC('messenger');
   });
 
-  // ---------- Monitor Overlay Shell ----------
   document.getElementById('rpc06_overlay')?.remove();
   const overlay = document.createElement('div');
   overlay.id = 'rpc06_overlay';
@@ -646,7 +648,6 @@ export function setup(ctx: any) {
   const taskMidEl = overlay.querySelector('#pc_task_mid') as HTMLElement;
   const clockEl = overlay.querySelector('#pc_clock') as HTMLElement;
 
-  // Clock only ticks while PC is actually open
   let clockTimer: ReturnType<typeof setInterval> | null = null;
   function startClock() {
     clockEl.textContent = formatClock();
@@ -660,7 +661,6 @@ export function setup(ctx: any) {
   const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape' && isOpen) closePC(); };
   window.addEventListener('keydown', onKeyDown);
 
-  // ---------- App State ----------
   let isOpen = false;
   let activeApp: AppId = 'desktop';
   let msTab: MySpaceTab = 'bot';
@@ -857,7 +857,7 @@ export function setup(ctx: any) {
               <div style="white-space:pre-wrap;line-height:1.45;">${esc(m.text)}</div>
             </div>
           `).join('')
-        : `<div style="color:var(--ms-muted);font-style:italic;">Your MySpace Inbox is empty. Tap <b>↻ Pull from Chat</b> to grab messages like <i>From: / Subject:</i> from your roleplay, or send a message below!</div>`;
+        : `<div style="color:var(--ms-muted);font-style:italic;">Your MySpace Inbox is empty. Tap <b>↻ Pull from Chat</b> to grab <i>From: / Date: / Subject:</i> cards from your roleplay, or send a message below!</div>`;
 
       contentHtml = `
         <div class="ms-wrap">
@@ -969,7 +969,7 @@ export function setup(ctx: any) {
               ${draftPostPhoto ? `<button type="button" class="xp-btn" data-act="clearDraftPhoto">× Remove Pic</button>` : ''}
             </div>
             ${draftPostPhoto ? `
-              <img class="ms-post-photo" src="${draftPostPhoto}" alt="" style="max-height:130px !important;" />
+              <img class="ms-post-photo" src="${draftPostPhoto}" alt="" style="max-height:160px !important;" />
               <input type="text" class="ms-input" id="up_caption" value="${esc(draftPostCaption)}" maxlength="180" placeholder="(Optional) Describe the pic so char & NPCs react to it!" />
             ` : ''}
             <button type="button" class="xp-btn blue" data-act="submitUserPost" ${busy || !currentChatId ? 'disabled' : ''}>${busy ? 'Posting & waiting for comments…' : '★ Post to MySpace'}</button>
@@ -1087,13 +1087,13 @@ export function setup(ctx: any) {
             ? `<div class="im-line im-nudge-line">— ${esc(m.sender)} just sent a Nudge! —</div>`
             : `<div class="im-line"><span class="im-sender ${m.isUser ? 'u' : 'c'}">${esc(m.sender)}:</span>${m.subject ? `<b>[${esc(m.subject)}]</b> ` : ''}<span style="white-space:pre-wrap;">${esc(m.text)}</span>${m.fromChat ? `<span class="im-sync-tag">from chat</span>` : ''}</div>`
         ).join('')
-      : `<div style="color:#666;font-style:italic;font-size:11.5px;">Start an IM chat with ${esc(charName)}—or tap <b>↻ Pull</b> above to import MySpace/IM messages from your main chat!</div>`;
+      : `<div style="color:#666;font-style:italic;font-size:11.5px;">Start an IM chat with ${esc(charName)}—or tap <b>↻ Pull</b> above to import MySpace/IM cards from your main chat!</div>`;
     return `
       <div class="im-wrap">
         <div class="im-away">
           <span><b>Away:</b> ${esc(data.profile?.awayMsg || 'online')}</span>
           <div style="display:flex;gap:4px;">
-            <button type="button" class="xp-btn" data-act="pullChat" ${busy || !currentChatId ? 'disabled' : ''} style="padding:2px 6px !important;font-size:10px !important;" title="Pull MySpace/IM messages from main chat">↻ Pull</button>
+            <button type="button" class="xp-btn" data-act="pullChat" ${busy || !currentChatId ? 'disabled' : ''} style="padding:2px 6px !important;font-size:10px !important;" title="Pull MySpace/IM cards from main chat">↻ Pull</button>
             <button type="button" class="xp-btn ${data.chatSyncEnabled ? 'blue' : ''}" data-act="toggleChatSync" ${!currentChatId ? 'disabled' : ''} style="padding:2px 7px !important;font-size:10px !important;">${data.chatSyncEnabled ? '🔗 2-Way: ON' : '🔗 2-Way: OFF'}</button>
             ${(data.im || []).length ? `<button type="button" class="xp-btn" data-act="clearIm" style="padding:2px 6px !important;font-size:10px !important;">Clear</button>` : ''}
           </div>
@@ -1327,7 +1327,6 @@ export function setup(ctx: any) {
     audio.stop();
   }
 
-  // ---------- Event Delegation ----------
   overlay.addEventListener('click', async (e) => {
     const target = e.target as HTMLElement;
 
@@ -1690,7 +1689,7 @@ export function setup(ctx: any) {
       const f = (t as HTMLInputElement).files?.[0];
       if (!f) return;
       try {
-        customWpUrl = await compressImageFile(f, 760, 0.72);
+        customWpUrl = await compressImageFile(f, 1080, 0.86);
         try { localStorage.setItem(WP_IMG_KEY, customWpUrl); } catch {}
         settings.wallpaper = 'custom';
         void rpc('rpc06_save_settings', { settings: { wallpaper: 'custom' } }, 12000).catch(() => {});
@@ -1700,7 +1699,7 @@ export function setup(ctx: any) {
       const f = (t as HTMLInputElement).files?.[0];
       if (!f) return;
       try {
-        myPfpUrl = await compressImageFile(f, 240, 0.78);
+        myPfpUrl = await compressImageFile(f, 512, 0.9);
         try { localStorage.setItem(MY_PFP_KEY, myPfpUrl); } catch {}
         renderWindow(true);
       } catch {}
@@ -1708,7 +1707,7 @@ export function setup(ctx: any) {
       const f = (t as HTMLInputElement).files?.[0];
       if (!f) return;
       try {
-        draftPostPhoto = await compressImageFile(f, 480, 0.68);
+        draftPostPhoto = await compressImageFile(f, 960, 0.88);
         renderWindow(true);
       } catch {}
     } else if (t?.id === 'dec_bg_file') {
@@ -1716,7 +1715,7 @@ export function setup(ctx: any) {
       const f = inp.files?.[0];
       if (!f) return;
       try {
-        const url = await compressImageFile(f, 680, 0.7);
+        const url = await compressImageFile(f, 1080, 0.85);
         if (inp.dataset.target === 'my') { myMsBgUrl = url; try { localStorage.setItem(MY_BG_KEY, url); } catch {} }
         else { botMsBgUrl = url; try { localStorage.setItem(BOT_BG_KEY, url); } catch {} }
         renderWindow(true);
@@ -1756,7 +1755,6 @@ export function setup(ctx: any) {
     else if (id === 'eb_q') { e.preventDefault(); (overlay.querySelector('[data-act="shake8"]') as HTMLButtonElement)?.click(); }
   });
 
-  // Only sync on chat turns if 2-Way Sync is enabled OR PC is open
   const unsubs: Array<() => void> = [];
   if (typeof ctx.events?.on === 'function') {
     const u1 = ctx.events.on('CHAT_SWITCHED', (p: any) => {
@@ -1802,4 +1800,4 @@ export function setup(ctx: any) {
     overlay.remove();
     styleEl.remove();
   };
-  }
+}
